@@ -592,7 +592,6 @@ def log_jwt_auth(
         'status_code': status_code,
         'app_id': app.id if app else None,
         'app_name': app.name if app else None,
-        'app_client_id': app.client_id if app else None,
         'csp': csp_issuer,
         'patient_match_found': patient_match_found,
         'patient': fhir_id,
