@@ -7,13 +7,51 @@ File created by: 'Mark Scrimshire: @ekivemark'
 """
 
 import json
+from unittest.mock import Mock, patch
 
-from django.test import TestCase
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase
 from django.test.client import Client
 from django.urls import reverse
 
 from apps.logging.sensitive_logging_filters import mask_mbi
+from hhs_oauth_server.middleware import V1EndpointsMiddleware
 from hhs_oauth_server.utils import FALSE_LIST, TRUE_LIST, bool_env, int_env
+
+
+class V1EndpointsMiddlewareTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    @patch('hhs_oauth_server.middleware.switch_is_active', return_value=False)
+    def test_disabled_v1_returns_410_with_error_message(self, switch_is_active):
+        get_response = Mock()
+        middleware = V1EndpointsMiddleware(get_response)
+
+        response = middleware(self.factory.get('/v1/fhir/Patient/'))
+
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(
+            json.loads(response.content),
+            {
+                'status_code': 410,
+                'message': 'API version v1 is no longer supported.',
+            },
+        )
+        get_response.assert_not_called()
+        switch_is_active.assert_called_once_with('enable_v1')
+
+    @patch('hhs_oauth_server.middleware.switch_is_active', return_value=False)
+    def test_non_v1_request_passes_through(self, switch_is_active):
+        expected_response = HttpResponse()
+        get_response = Mock(return_value=expected_response)
+        middleware = V1EndpointsMiddleware(get_response)
+
+        response = middleware(self.factory.get('/v2/fhir/Patient/'))
+
+        self.assertIs(response, expected_response)
+        get_response.assert_called_once()
+        switch_is_active.assert_not_called()
 
 
 class Check_BooleanVariable_Test(TestCase):

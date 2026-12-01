@@ -36,13 +36,13 @@
                 <a href="{% url 'test_links' %}" style="outline-color: transparent; background-color: transparent">Test Client</a>
 
                 {% if user.is_authenticated %}
-                    <a class="button profile-button" href="{% url 'account_settings' %}"><i data-feather="user"></i>Account</a>
-                    <form method="post" action="{% url 'logout' %}">
+                    <a class="button profile-button" href="{% url 'account_settings_v2' %}"><i data-feather="user"></i>Account</a>
+                    <form method="post" action="{% url 'logout_v2' %}">
                       {% csrf_token %}
                       <button class="button logout-button" style="margin-left:1em" type="submit"><i data-feather="power"></i>Logout</button>
                     </form>
                 {% else %}
-                    <a class="button login-button" href="{% url 'login' %}"><i data-feather="user"></i>Login</a>
+                    <a class="button login-button" href="{% url 'login_v2' %}"><i data-feather="user"></i>Login</a>
                     <a class="button signup-button" href="{% url 'accounts_create_account' %}"><i data-feather="plus"></i>Signup</a>
                 {% endif %}
             {%  endif %}
@@ -50,7 +50,7 @@
 
         {% switch "show_testclient_link" %}
         {% else %}
-            <a class="button" href="https://sandbox.bluebutton.cms.gov/v1/accounts/create">Signup</a>
+            <a class="button" href="https://sandbox.bluebutton.cms.gov/v2/accounts/create">Signup</a>
         {% endswitch %}
     </nav>
   </div>

@@ -79,6 +79,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'apps.dot_ext.throttling.ThrottleMiddleware',
     'waffle.middleware.WaffleMiddleware',
+    'hhs_oauth_server.middleware.V1EndpointsMiddleware',
     'apps.dot_ext.middleware.AuthorizationViewMiddleware',
     # AxesMiddleware should be the last middleware in the MIDDLEWARE list.
     # It only formats user lockout messages and renders Axes lockout responses
@@ -173,7 +174,7 @@ if env('ENV_SPECIFIC_APPS', default=False):
     INSTALLED_APPS += env('ENV_SPECIFIC_APPS')
 
 LOGIN_REDIRECT_URL = '/'
-LOGIN_URL = '/v1/accounts/login'
+LOGIN_URL = '/v2/accounts/login'
 LOGOUT_REDIRECT_URL = '/'
 
 ROOT_URLCONF = 'hhs_oauth_server.urls'

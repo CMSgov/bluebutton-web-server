@@ -31,7 +31,7 @@ an application. It allows you to see sample data returned from our various API e
 						mimics the behavior of an anonymous user authenticating with Blue Button, you must be logged out
 						of your Sandbox account to use the Test Client. Otherwise you will receive a 500 error.
 					</p>
-					<form method="post" action="{% url 'logout' %}">
+					<form method="post" action="{% url 'logout_v2' %}">
 						{% csrf_token %}
 						<button class="ds-c-button ds-u-margin-y--2 ds-c-button--solid ds-u-color--white"
 							type="submit">Log Out to Continue</button>
