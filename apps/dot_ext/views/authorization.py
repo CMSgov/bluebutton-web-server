@@ -2,7 +2,6 @@ import html
 import json
 import logging
 import secrets
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -67,7 +66,6 @@ from apps.dot_ext.constants import (
     CLIENT_CREDENTIALS_TYPE,
     DATETIME_ISO_FORMAT,
     PATIENT_DATA_CANNOT_BE_FOUND,
-    RELATIONSHIP_EXPIRATION_SOON_DAYS,
 )
 from apps.dot_ext.forms import SimpleAllowForm
 from apps.dot_ext.loggers import (
@@ -84,6 +82,7 @@ from apps.dot_ext.signals import beneficiary_authorized_application
 from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
+    format_relationships_data,
     get_api_version_number_from_url,
     get_application_from_data,
     get_application_from_meta,
@@ -144,38 +143,6 @@ def require_post_state_decorator(view_func):
         return view_func(request, *args, **kwargs)
 
     return _wrapped
-
-
-def format_relationships_data(formatted_relationships):
-
-    # expiration date logic
-    for index, relationship in enumerate(formatted_relationships):
-        if relationship['expiresAt'] is not None:
-            # permission is already expired
-            if relationship['expiresAt'] <= time.time():
-                formatted_relationships[index]['expiresClass'] = 'expiryText--Red'
-                formatted_relationships[index]['formattedExpiresAt'] = 'Expired'
-                formatted_relationships[index]['disableExpired'] = 'disable'
-                formatted_relationships[index]['disableButton'] = 'button-disabled'
-            else:
-                # format expiresAt month/day/year
-                dt = datetime.fromtimestamp(int(relationship['expiresAt']))
-                formattedDate = dt.strftime('%m-%d-%Y')
-                dateText = 'Authorization ends ' + formattedDate
-                formatted_relationships[index]['formattedExpiresAt'] = dateText
-                formatted_relationships[index]['disableExpired'] = ''
-                formatted_relationships[index]['disableButton'] = ''
-
-                # if expiry is less than a month away, red text
-                diff = int(relationship['expiresAt']) - time.time()
-                if diff <= (timedelta(days=RELATIONSHIP_EXPIRATION_SOON_DAYS).total_seconds()):
-                    formatted_relationships[index]['expiresClass'] = 'expireText--red'
-                else:
-                    formatted_relationships[index]['expiresClass'] = 'expireText'
-        else:
-            # indefinite permission
-            formatted_relationships[index]['formattedExpiresAt'] = ''
-        return formatted_relationships
 
 
 @method_decorator(csrf_exempt, name='dispatch')
@@ -256,11 +223,9 @@ class AuthorizationView(DotAuthorizationView):
     def get_context_data(self, **kwargs):
         if self.version == Versions.V3:
             if 'user_relationships' in self.request.session and self.request.session['user_relationships']:
-                print(self.request.session['user_relationships'])
                 self.request.session['user_relationships'] = format_relationships_data(
                     self.request.session['user_relationships']
                 )
-                print(self.request.session['user_relationships'])
                 kwargs['primaryUser'] = self.request.session['user_relationships'][0]
                 kwargs['relationships'] = self.request.session['user_relationships']
             kwargs['beneficiary_name'] = self.request.beneficiary_name
@@ -485,10 +450,10 @@ class AuthorizationView(DotAuthorizationView):
         set_session_auth_flow_trace_value(self.request, 'auth_share_demographic_scopes', share_demographic_scopes)
 
         # Default the user sharing their SAMHSA data to True, and if it is v3, check to see what the value is
-        # also if it is v3, see if there was another user who's information is being sent
+        # Also if it is v3, see if there was another user whose information is being sent,
+        # as it could be a proxy user with caregiver access sending the data
         user_approves_sharing_samhsa_data = True
         share_samhsa_log_str = ''
-        user_to_send = self.request.user
         if self.version == Versions.V3:
             user_approves_sharing_samhsa_data = form.cleaned_data.get('share_samhsa_data')
             # TODO: Send the data of the selected user to the form
@@ -536,14 +501,14 @@ class AuthorizationView(DotAuthorizationView):
                     data_access_grant_delete_cnt,
                     access_token_delete_cnt,
                     refresh_token_delete_cnt,
-                ) = remove_application_user_pair_tokens_data_access(application, user_to_send, True, False)
+                ) = remove_application_user_pair_tokens_data_access(application, self.request.user, True, False)
 
             beneficiary_authorized_application.send(
                 sender=self,
                 request=self.request,
                 auth_status='FAIL',
                 auth_status_code=response.status_code,
-                user=user_to_send,
+                user=self.request.user,
                 application=application,
                 share_demographic_scopes=share_demographic_scopes,
                 share_samhsa_data=share_samhsa_log_str,
@@ -561,14 +526,14 @@ class AuthorizationView(DotAuthorizationView):
                 data_access_grant_delete_cnt,
                 access_token_delete_cnt,
                 refresh_token_delete_cnt,
-            ) = remove_application_user_pair_tokens_data_access(application, user_to_send, True, False)
+            ) = remove_application_user_pair_tokens_data_access(application, self.request.user, True, False)
 
         beneficiary_authorized_application.send(
             sender=self,
             request=self.request,
             auth_status='OK',
             auth_status_code=None,
-            user=user_to_send,
+            user=self.request.user,
             application=application,
             share_demographic_scopes=share_demographic_scopes,
             share_samhsa_data=share_samhsa_log_str,
@@ -596,7 +561,7 @@ class AuthorizationView(DotAuthorizationView):
         update_instance_auth_flow_trace_with_code(auth_dict, code)
 
         # Check for prior tokens and remove them if they exist to ensure they can't continue to be used
-        remove_application_user_pair_tokens_data_access(application, user_to_send, False, True)
+        remove_application_user_pair_tokens_data_access(application, self.request.user, False, True)
 
         return self.redirect(self.success_url, application)
 
