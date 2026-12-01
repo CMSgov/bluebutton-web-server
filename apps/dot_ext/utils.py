@@ -1,9 +1,10 @@
 import binascii
-import logging
+import hashlib
 import os
 import re
 from base64 import b64decode, b64encode
 from http import HTTPStatus
+from typing import Any
 
 import jwt
 from django.conf import settings
@@ -22,6 +23,7 @@ from oauthlib.oauth2.rfc6749.errors import (
     InvalidRequestError,
 )
 
+import apps.logging.request_logger as logging
 from apps.authorization.models import DataAccessGrant
 from apps.constants import (
     APPLICATION_ONE_TIME_REFRESH_NOT_ALLOWED_MESG,
@@ -37,6 +39,7 @@ from apps.constants import (
 from apps.dot_ext.constants import (
     APPLICATION_THIRTEEN_MONTH_DATA_ACCESS_NOT_FOUND_MESG,
     CLEAR_HIGHER_ISS,
+    CLEAR_LOWER_ISS,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
 )
@@ -45,7 +48,6 @@ from apps.versions import VersionNotMatched, Versions
 
 User = get_user_model()
 
-log = logging.getLogger(HHS_SERVER_LOGNAME_FMT.format(__name__))
 
 CLIENT_ID_PATTERN = re.compile(r'[a-zA-Z0-9]{40}')
 
@@ -204,7 +206,8 @@ def get_application_from_meta(request) -> Application | None:
             auth_header = request_meta.get('Authorization', None)
         if auth_header:
             if 'Bearer' in auth_header:
-                ac = AccessToken.objects.get(token=auth_header.split(' ')[1])
+                checksum = tkn_checksum(auth_header.split(' ')[1])
+                ac = AccessToken.objects.get(token_checksum=checksum)
             else:
                 encoded_credentials = auth_header.split(' ')[1]  # Removes 'Basic ' to isolate credentials
                 decoded_credentials = b64decode(encoded_credentials).decode('utf-8').split(':')
@@ -274,11 +277,12 @@ def get_application_from_data(request):
     # have a problem, and should return an error.
     if request.POST.get('token', None):
         try:
-            token = AccessToken.objects.get(token=request.POST.get('token', None))
+            checksum = tkn_checksum(request.POST.get('token', None))
+            token = AccessToken.objects.get(token_checksum=checksum)
         except AccessToken.DoesNotExist:
             if request.POST.get('token_type_hint', None) == REFRESH_TOKEN:
                 try:
-                    token = RefreshToken.objects.get(token=request.POST.get('token', None))
+                    token = RefreshToken.objects.get(token_checksum=tkn_checksum(request.POST.get('token', None)))
                 except RefreshToken.DoesNotExist:
                     raise InvalidRequestError(
                         description='Token not found.',
@@ -308,7 +312,8 @@ def get_application_from_data(request):
     # Finally, if we have a refresh token, but cannot find an app, that's not good.
     if request.POST.get(REFRESH_TOKEN):
         try:
-            rt = RefreshToken.objects.get(token=request.POST.get(REFRESH_TOKEN, None))
+            checksum = tkn_checksum(request.POST.get(REFRESH_TOKEN, None))
+            rt = RefreshToken.objects.get(token_checksum=checksum)
         except RefreshToken.DoesNotExist:
             raise InvalidRequestError(
                 description='Refresh token not found.',
@@ -395,7 +400,7 @@ def validate_app_is_active(request: HttpRequest) -> Application:
 
             refresh_code = request.POST.get(REFRESH_TOKEN, None)
             try:
-                refresh_token = RefreshToken.objects.get(token=refresh_code)
+                refresh_token = RefreshToken.objects.get(token_checksum=tkn_checksum(refresh_code))
                 dag = DataAccessGrant.objects.get(beneficiary=refresh_token.user, application=app)
 
                 if dag:
@@ -522,6 +527,7 @@ def check_can_token_scope_for_audit_event_scopes(scope: str) -> str:
     Returns:
         str: The scope parameter after AuditEvent checks have been performed
     """
+    log = logging.getLogger(HHS_SERVER_LOGNAME_FMT.format(__name__))
 
     audit_event_read_pattern = r'patient/AuditEvent\.r\b'
 
@@ -554,9 +560,50 @@ def build_jwks_urls():
             IDME_HIGHER_ISS: settings.IDME_HIGHER_JWKS_URL,
         }
     return {
-        CLEAR_HIGHER_ISS: settings.CLEAR_HIGHER_JWKS_URL,  # Clear does not yet differentiate between envs
+        CLEAR_LOWER_ISS: settings.CLEAR_LOWER_JWKS_URL,
         IDME_LOWER_ISS: settings.IDME_LOWER_JWKS_URL,
     }
+
+
+def log_jwt_auth(
+    grant_type: str,
+    auth_status: str,
+    request: HttpRequest,
+    status_code: int,
+    app: Application,
+    error_message: str = None,
+    log_type: str = 'Authentication:jwt',
+    csp_issuer: str = None,
+    patient_match_found: bool = None,
+    fhir_id: str = None,
+    **kwargs,
+) -> None:
+    """Utility function to help with logging jwt authentication and validation successes and failures"""
+    logger = logging.getLogger(
+        HHS_SERVER_LOGNAME_FMT.format(__name__),
+        request,
+    )
+
+    log_dict = {
+        'type': log_type,
+        'path': request.path if request else None,
+        'grant_type': grant_type,
+        'auth_status': auth_status,
+        'status_code': status_code,
+        'app_id': app.id if app else None,
+        'app_name': app.name if app else None,
+        'app_client_id': app.client_id if app else None,
+        'csp': csp_issuer,
+        'patient_match_found': patient_match_found,
+        'patient': fhir_id,
+        'error_message': error_message,
+    }
+    log_dict.update(kwargs)
+
+    if auth_status == 'OK':
+        logger.info(log_dict)
+    else:
+        logger.warning(log_dict)
 
 
 def create_authorization_header(
@@ -574,3 +621,23 @@ def create_authorization_header(
     """
     encoded = b64encode(f'{client_id}:{client_secret}'.encode('utf-8')).decode('utf-8')
     return f'Basic {encoded}'
+
+
+def tkn_checksum(token: Any) -> str:
+    """Helper function to convert a token value (from oauth2_provider_accesstoken or
+    oauth2_provider_refreshtoken) to a token_checksum, as the token tables have an index
+    on token_checksum and not on the token column
+
+    Args:
+        token (Any): The token column value from a oauth2_provider_accesstoken or oauth2_provider_refreshtoken record
+
+    Returns:
+        str: The calculated token_checksum, used to retrieve token records from the databae
+    """
+    if isinstance(token, str):
+        token_checksum = hashlib.sha256(token.encode('utf-8')).hexdigest()
+    elif hasattr(token, 'token'):
+        token_checksum = hashlib.sha256(token.token.encode('utf-8')).hexdigest()
+    else:
+        token_checksum = None
+    return token_checksum
