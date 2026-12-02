@@ -459,10 +459,11 @@ class AuthorizationView(DotAuthorizationView):
             # TODO: Send the data of the selected user to the form
             """
             if 'user_relationships' in self.request.session:
-                patient_index = form.cleaned_data.get('patient_index')
-                if patient_index is not None:
+                # -1 because index 0 is the primary user, self.request.user
+                patient_index = form.cleaned_data.get('patient_index') - 1
+                if (patient_index is not None and patient_index != -1):
                     user_from_page = self.request.session['user_relationships'][form.cleaned_data.get('patient_index')]
-                #TODO: using this value, find the account of that user
+                    #TODO: using this value, find the account of that user
             """
             if application.part_d_eob_only:
                 user_approves_sharing_samhsa_data = True
