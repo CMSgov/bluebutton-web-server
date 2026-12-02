@@ -317,11 +317,16 @@ configure_slsx () {
 # Needed to add this for Asymmetric Auth and CAN integration tests. 
 configure_integration_credentials_if_local () {
     if [[ "${TARGET_ENV}" == "local" || "${TARGET_ENV}" == "codebuild" ]]; then
-            if [ -z "${JWKS_PRIVATE_KEY_PEM}" ]; then
-                export JWKS_PRIVATE_KEY_PEM=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 2>/dev/null)
-                add_mask_if_codebuild "$JWKS_PRIVATE_KEY_PEM"
+            # Deployed environments (test, sandbox, prod) get these from AWS Secrets Manager instead.
+            if [ -z "${JWKS_PRIVATE_KEY_PEM_RSA}" ]; then
+                export JWKS_PRIVATE_KEY_PEM_RSA=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 2>/dev/null)
+                add_mask_if_codebuild "$JWKS_PRIVATE_KEY_PEM_RSA"
             fi
-            echo "✅ generating local JWKS keypair"
+            if [ -z "${JWKS_PRIVATE_KEY_PEM_EC}" ]; then
+                export JWKS_PRIVATE_KEY_PEM_EC=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 2>/dev/null)
+                add_mask_if_codebuild "$JWKS_PRIVATE_KEY_PEM_EC"
+            fi
+            echo "✅ generating local JWKS keypairs"
         if [ "${CAN_INTEGRATION_TEST}" == "true" ]; then
             export CLEAR_CLIENT_SECRET=$(aws secretsmanager get-secret-value --secret-id csp/clear_client_secret --query 'SecretString' --output text)
             add_mask_if_codebuild "$CLEAR_CLIENT_SECRET"
