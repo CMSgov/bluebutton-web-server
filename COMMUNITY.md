@@ -101,17 +101,17 @@ Total number of contributors: <!--CONTRIBUTOR COUNT START--> <!--CONTRIBUTOR COU
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/JFU-GIT">
-                    <img src="https://avatars.githubusercontent.com/u/25412191?v=4" width="100;" alt="JFU-GIT"/>
-                    <br />
-                    <sub><b>Jim Fuqian</b></sub>
-                </a>
-            </td>
-            <td align="center">
                 <a href="https://github.com/jimmyfagan">
                     <img src="https://avatars.githubusercontent.com/u/90421499?v=4" width="100;" alt="jimmyfagan"/>
                     <br />
                     <sub><b>jimmyfagan</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/JFU-GIT">
+                    <img src="https://avatars.githubusercontent.com/u/25412191?v=4" width="100;" alt="JFU-GIT"/>
+                    <br />
+                    <sub><b>Jim Fuqian</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -159,10 +159,10 @@ Total number of contributors: <!--CONTRIBUTOR COUNT START--> <!--CONTRIBUTOR COU
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/loganbertram">
-                    <img src="https://avatars.githubusercontent.com/u/11063141?v=4" width="100;" alt="loganbertram"/>
+                <a href="https://github.com/jzulim">
+                    <img src="https://avatars.githubusercontent.com/u/25191356?v=4" width="100;" alt="jzulim"/>
                     <br />
-                    <sub><b>Logan Bertram</b></sub>
+                    <sub><b>John Zulim</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -173,10 +173,10 @@ Total number of contributors: <!--CONTRIBUTOR COUNT START--> <!--CONTRIBUTOR COU
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/jzulim">
-                    <img src="https://avatars.githubusercontent.com/u/25191356?v=4" width="100;" alt="jzulim"/>
+                <a href="https://github.com/loganbertram">
+                    <img src="https://avatars.githubusercontent.com/u/11063141?v=4" width="100;" alt="loganbertram"/>
                     <br />
-                    <sub><b>John Zulim</b></sub>
+                    <sub><b>Logan Bertram</b></sub>
                 </a>
             </td>
 		</tr>
@@ -247,6 +247,13 @@ Total number of contributors: <!--CONTRIBUTOR COUNT START--> <!--CONTRIBUTOR COU
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/BenColeCode">
+                    <img src="https://avatars.githubusercontent.com/u/11077813?v=4" width="100;" alt="BenColeCode"/>
+                    <br />
+                    <sub><b>Ben Cole</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/micahtaylor">
                     <img src="https://avatars.githubusercontent.com/u/671894?v=4" width="100;" alt="micahtaylor"/>
                     <br />
@@ -258,13 +265,6 @@ Total number of contributors: <!--CONTRIBUTOR COUNT START--> <!--CONTRIBUTOR COU
                     <img src="https://avatars.githubusercontent.com/u/120701369?v=4" width="100;" alt="alex-dzeda"/>
                     <br />
                     <sub><b>alex-dzeda</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/BenColeCode">
-                    <img src="https://avatars.githubusercontent.com/u/11077813?v=4" width="100;" alt="BenColeCode"/>
-                    <br />
-                    <sub><b>Ben Cole</b></sub>
                 </a>
             </td>
 		</tr>
