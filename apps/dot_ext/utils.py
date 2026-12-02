@@ -661,10 +661,10 @@ def format_relationships_data(user_relationships):
         if relationship['expiresAt'] is not None:
             # permission is already expired
             if relationship['expiresAt'] <= time.time():
-                user_relationships[index]['expires_class'] = 'expiry-text--Red'
-                user_relationships[index]['formatted_expires_at'] = 'Expired'
-                user_relationships[index]['disable_expired'] = 'disable'
-                user_relationships[index]['disable_button'] = 'button-disabled'
+                user_relationships[index]['expires_class'] = 'expire-text--red'
+                user_relationships[index]['formatted_expires_at'] = 'Authorization Expired'
+                user_relationships[index]['disable_expired'] = 'disabled'
+                user_relationships[index]['disable_button'] = 'ds-c-button--disabled'
             else:
                 # format expiresAt month/day/year
                 dt = datetime.fromtimestamp(int(relationship['expiresAt']))
@@ -675,7 +675,7 @@ def format_relationships_data(user_relationships):
                 user_relationships[index]['disable_button'] = ''
 
                 # if expiry is less than a month away, red text
-                diff = int(relationship['expires_at']) - time.time()
+                diff = int(relationship['expiresAt']) - time.time()
                 if diff <= (timedelta(days=RELATIONSHIP_EXPIRATION_SOON_DAYS).total_seconds()):
                     user_relationships[index]['expires_class'] = 'expire-text--red'
                 else:
@@ -683,4 +683,4 @@ def format_relationships_data(user_relationships):
         else:
             # indefinite permission
             user_relationships[index]['formatted_expires_at'] = ''
-        return user_relationships
+    return user_relationships
