@@ -268,7 +268,7 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
     [
         # Test auth_status success with some input params and the rest default vals
         # Uses authorization_code for grant_type to represent asymmetric auth
-        # Should prduce a logging level of info
+        # Should produce a logging level of info
         (
             {
                 'request': SimpleNamespace(path='/v3/o/token'),
@@ -284,10 +284,6 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'app_id': 42,
                 'app_name': 'test',
                 'app_client_id': 'client-id',
-                'patient_match_found': None,
-                'error_message': None,
-                'csp': None,
-                'patient': None,
                 'path': '/v3/o/token',
                 'type': 'Authentication:jwt',
                 'status_code': HTTPStatus.OK,
@@ -311,10 +307,6 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'app_id': 42,
                 'app_name': 'test',
                 'app_client_id': 'client-id',
-                'patient_match_found': None,
-                'error_message': None,
-                'csp': None,
-                'patient': None,
                 'path': '/v3/o/token',
                 'type': 'Authentication:jwt',
                 'status_code': HTTPStatus.BAD_REQUEST,
@@ -332,9 +324,9 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'auth_status': 'OK',
                 'error_message': 'Malformed JWT',
                 'log_type': 'Authentication:jwt',
-                'csp_issuer': 'CLEAR',
+                'csp': 'CLEAR',
                 'patient_match_found': True,
-                'fhir_id': '123456',
+                'patient': '123456',
             },
             'INFO',
             {
@@ -364,9 +356,9 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'auth_status': 'FAIL',
                 'error_message': 'Malformed JWT',
                 'log_type': 'Authentication:jwt',
-                'csp_issuer': 'CLEAR',
+                'csp': 'CLEAR',
                 'patient_match_found': False,
-                'fhir_id': '123456',
+                'patient': '123456',
             },
             'WARNING',
             {
