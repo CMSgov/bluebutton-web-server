@@ -72,25 +72,53 @@ def sum_total(list_of_summary_values):
         total += int(value)
     return total
 
+def first_non_nil_date(ls):
+    for row in ls:
+        if "date" in row:
+            return row["date"]
+    return "0000-00-00"
+
 def summarize():
+    now = time.now()
+    padded_month = ("00" + str(now.month))[-2:]
+    padded_day = ("00" + str(now.day))[-2:]
+    current_date = "{}-{}-{}".format(now.year, padded_month, padded_day)
+
     summaries = []
+    date_query = 'SELECT "date" FROM summary WHERE "date" IS NOT NULL LIMIT 1;'
+    date_rows = query('summary', date_query)
+    if len(date_rows) < 1:
+        print("date_rows", date_rows)
+        print("NO ROWS IN SUMMARY WITH NOT NULL DATE!")
+        return []
+    else:
+        valid_date = date_rows[0]["date"]
+    
     for value in APP_GLOBAL_METRIC_KEYS:
         # Grab all summary records for specific app-level value
         # Starlark does not support string formatting, hence concatenation
         # We only need the value back
-        app_value = 'app_' + value
-        summary_query = "SELECT * from itslog_summary WHERE operation = '" + app_value + "';"
+        app_value = "app_" + value
+
+
+        summary_query = "SELECT * from summary WHERE operation LIKE '%{}%';".format(app_value)
         summary_rows = query('summary', summary_query)
 
         # Only grab the value from the retrieved summaries
-        summary_values_for_specific_metric = [s[app_value] for s in summary_rows]
+        summary_values_for_specific_metric = []
+        for row in summary_rows:
+            if "data" in row:
+                summary_values_for_specific_metric.append(row.get("data"))
 
         total = sum_total(summary_values_for_specific_metric)
+        # print(app_value, total)
+
         # Construct the global summary record and append it to the list that will be returned
         global_summary = {
+            'date': valid_date,
+            'tags': ['global'],
             'operation': value,
-            'value': str(total),
-            'count': 1
+            'data': total
         }
         summaries.append(global_summary)
 

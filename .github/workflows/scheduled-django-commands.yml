@@ -15,14 +15,13 @@ on:
         options:
           - lower
           - higher
-
 jobs:
   scheduled-lower-environment:
     uses: ./.github/workflows/run-manage-command.yml
-    if: ${{ inputs.environment_level == 'lower' || github.event.schedule == '0 18 * * *' }}
+    if: ${{ inputs.environment_level == 'lower' || github.event.schedule == '0 4 * * *' }}
     with:
       environment: test
-      command: log_global_state_metrics
+      command: log_global_state_metrics --post-to-its-log
     secrets: inherit
   scheduled-higher-environments:
     uses: ./.github/workflows/run-manage-command.yml

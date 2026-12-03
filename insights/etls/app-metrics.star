@@ -463,12 +463,21 @@ def summarize():
     # List that will contain the summary rows that will be returned/written to itslog_summary
     returning_summary_rows = []
 
-    events = query('events', 'SELECT * FROM itslog_events')
-
+    events = query('events', 'SELECT * FROM event')
+    
     for event in events:
-    # for event_dict in EVENTS:
-        event_dict = json.decode(event.get('value'))
-        print("THE EVENT: ", event_dict)
+        # print("RAW_EVENT", event)
+
+        if event.get('data') == None:
+            continue
+        else:
+            v = event.get('data')
+
+        # event_dict = json.decode(v)
+        
+        event_dict = v
+        # print("THE EVENT: ", event_dict)
+        # print(type(event_dict))
 
         app_name = event_dict.get('app_name')
         app_id = event_dict.get('app_id')
@@ -476,7 +485,7 @@ def summarize():
         if not app_name or not app_id:
             continue
 
-        app_tag = str(app_id) + '.' + app_name
+        app_tag = ".".join([str(app_id), app_name])
 
         if event_dict.get('type') == REQUEST_RESPONSE_MIDDLEWARE_TYPE:
             for metric in evaluate_request_response_metrics(event_dict):
@@ -487,13 +496,25 @@ def summarize():
             for metric in evaluate_audit_metrics(event_dict):
                 key = (metric, app_tag)
                 accumulator[key] = accumulator.get(key, 0) + 1
+    # Grab the date from the event(s)
+    
+    if len(events) > 0:
+        # print(events[0])
+        event_date = events[0]["inserted"]
+        # print("event_date:", event_date)
+    else:
+        # print("COULD NOT GET AN EVENT DATE")
+        now = time.now()
+        padded_month = ("00" + str(now.month))[-2:]
+        padded_day = ("00" + str(now.day))[-2:]
+        event_date = "{}-{}-{}".format(now.year, padded_month, padded_day)
 
     for (metric_tag, app_tag), count in accumulator.items():
         returning_summary_rows.append({
+            "date": event_date,
             "operation": metric_tag,
-            "tags": app_tag,
-            "value": str(count),
-            "count": 1,
+            "tags": app_tag.split("."),
+            "data": count
         })
 
     return returning_summary_rows

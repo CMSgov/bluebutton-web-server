@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 from django.conf import settings
@@ -57,10 +57,7 @@ def log_global_state_metrics(group_timestamp=None, report_flag=True, its_log_fla
 
     elapsed_time = round(datetime.utcnow().timestamp() - start_time, 3)
 
-    # TODO: Change this before we actually start running this in prod. For testing purposes, it is helpful
-    # to have the current day. For actual prod, we'll need to look at the prior day.
-    # prior_day = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-    prior_day = datetime.now().strftime('%Y-%m-%d')
+    prior_day = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
 
     log_dict = {
         'type': 'global_state_metrics',
@@ -375,10 +372,11 @@ def ping_api(tags, value, operation, date):
             headers={'x-api-key': settings.ITSLOG_APIKEY_ADMIN},
             json={
                 'tags': tags,
-                'count': 1,
-                'value': value,
+                'data': value,
                 'operation': operation,
+                # TODO: Pass year month day as three values
                 'date': date,
+                'consolidation_timeframe': 'daily',
             },
             timeout=2,
         )
