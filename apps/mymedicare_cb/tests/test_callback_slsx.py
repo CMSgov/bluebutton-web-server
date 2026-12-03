@@ -47,6 +47,7 @@ from apps.versions import Versions
 from hhs_oauth_server.settings.base import MOCK_FHIR_ENDPOINT_HOSTNAME, MOCK_FHIR_V3_ENDPOINT_HOSTNAME
 
 
+@override_switch('enable_v1', active=True)
 class MyMedicareSLSxBlueButtonClientApiUserInfoTest(BaseApiTest):
     """
     Tests for the MyMedicare login and SLSx Callback
@@ -259,7 +260,6 @@ class MyMedicareSLSxBlueButtonClientApiUserInfoTest(BaseApiTest):
     @override_switch('v3_endpoints', active=True)
     def test_callback_url_no_csp_v3(self):
         self._test_callback_url_no_csp(3)
-
 
     # mock fhir user info endpoint
     @urlmatch(

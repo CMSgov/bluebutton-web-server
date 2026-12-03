@@ -63,6 +63,7 @@ class HTTMockWithResponseHook(HTTMock):
         return hook_data
 
 
+@override_switch('enable_v1', active=True)
 class TestAuditEventLoggers(BaseApiTest):
     def setUp(self):
         Group.objects.create(name='BlueButton')

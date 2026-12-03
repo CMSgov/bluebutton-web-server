@@ -43,6 +43,7 @@ AccessToken = get_access_token_model()
 RefreshToken = get_refresh_token_model()
 
 
+@override_switch('enable_v1', active=True)
 class TestAuthorizationView(BaseApiTest):
     def _create_authorization_header(self, client_id, client_secret):
         return 'Basic {0}'.format(

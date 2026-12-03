@@ -10,6 +10,7 @@ from django.test.client import Client
 from django.utils import timezone
 from jsonschema import validate
 from oauth2_provider.models import get_access_token_model, get_application_model
+from waffle.testutils import override_switch
 
 import apps.logging.request_logger as logging
 from apps.constants import USER_TYPE_BENEFICIARY
@@ -39,6 +40,7 @@ CALL_MANAGEMENT_COMMAND_REPORT_TO_CONSOLE = False
 TEST_DEBUG = False
 
 
+@override_switch('enable_v1', active=True)
 class TestLoggersGlobalMetricsManagementCommand(BaseApiTest):
     def setUp(self):
         # Setup the RequestFactory

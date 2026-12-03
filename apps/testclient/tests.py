@@ -464,6 +464,7 @@ class BlueButtonClientApiFhirMetadataDiscoveryTest(TestCase):
         )
 
 
+@override_switch('enable_v1', active=True)
 class BlueButtonClientApiOidcDiscoveryTest(TestCase):
     """
     Test the BlueButton OIDC Discovery Endpoint
