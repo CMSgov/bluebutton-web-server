@@ -117,6 +117,7 @@ class TestApplicationRegistrationView(BaseApiTest):
         )
 
 
+@override_switch('enable_v1', active=True)
 class TestApplicationUpdateView(BaseApiTest):
     maxDiff = 2000
 
