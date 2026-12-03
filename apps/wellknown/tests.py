@@ -18,7 +18,7 @@ from apps.constants import (
     PRIVATE_KEY_JWT,
 )
 from apps.wellknown.constants import SCOPES_SUPPORTED_V3_ONLY
-from apps.wellknown.views.jwks import _local_jwks, _local_private_keys, get_local_signing_key_and_kid
+from apps.wellknown.views.jwks import _local_jwks, _test_private_keys, get_testing_signing_key_and_kid
 
 pytestmark = pytest.mark.django_db
 
@@ -110,9 +110,9 @@ class TestJwksJson:
         monkeypatch.setenv('JWKS_PUBLIC_KEY_PEM', '')
         monkeypatch.setenv('JWKS_PRIVATE_KEY_PEM_RSA', '')
         monkeypatch.setenv('JWKS_PRIVATE_KEY_PEM_EC', '')
-        _local_private_keys.cache_clear()
+        _test_private_keys.cache_clear()
         yield
-        _local_private_keys.cache_clear()
+        _test_private_keys.cache_clear()
 
     @pytest.fixture
     def url(self):
@@ -163,7 +163,7 @@ class TestJwksJson:
     def test_wrong_private_key_type_is_rejected(self, monkeypatch, env_var, wrong_key):
         monkeypatch.setenv(env_var, _private_key_pem(wrong_key).decode())
         with pytest.raises(ImproperlyConfigured, match=env_var):
-            _local_private_keys()
+            _test_private_keys()
 
     def test_deployed_jwks_signs_with_configured_kid(self, client, url, settings, monkeypatch, key_pems):
         # Deployed environments serve JWKS_PUBLIC_KEY_PEM from AWS Secrets Manager, with its own kids
@@ -175,7 +175,7 @@ class TestJwksJson:
 
         served = {key['kid']: key for key in client.get(url).json()['keys']}
         for alg in CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS:
-            private_key, kid = get_local_signing_key_and_kid(alg)
+            private_key, kid = get_testing_signing_key_and_kid(alg)
             assert kid == f'deployed-{alg}'
             token = jwt.encode({'iss': 'x'}, private_key, algorithm=alg, headers={'kid': kid})
             assert jwt.decode(token, jwt.PyJWK(served[kid]).key, algorithms=[alg])['iss'] == 'x'
@@ -185,9 +185,9 @@ class TestJwksJson:
         # Swap in a different RSA private key so it no longer pairs with the published public JWKS
         other_rsa = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         monkeypatch.setenv('JWKS_PRIVATE_KEY_PEM_RSA', _private_key_pem(other_rsa).decode())
-        _local_private_keys.cache_clear()
+        _test_private_keys.cache_clear()
         with pytest.raises(ImproperlyConfigured, match='JWKS_PUBLIC_KEY_PEM'):
-            get_local_signing_key_and_kid(AUTH_SIGNING_ALG_RS256)
+            get_testing_signing_key_and_kid(AUTH_SIGNING_ALG_RS256)
 
     def test_non_local_without_configured_key_is_404(self, client, url, settings):
         settings.TARGET_ENV = 'prod'

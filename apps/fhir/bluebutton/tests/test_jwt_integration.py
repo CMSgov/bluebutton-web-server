@@ -35,7 +35,7 @@ from apps.dot_ext.constants import (
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_TYPE,
 )
-from apps.wellknown.views.jwks import _local_private_keys
+from apps.wellknown.views.jwks import _test_private_keys
 
 # The v3 token endpoint. This MUST be identical everywhere it appears: it is both
 # the URL we POST to and the `aud` claim inside the client_assertion, which the
@@ -67,11 +67,11 @@ is_client_enabled = ENABLE_CLIENT.lower() == 'true'
 
 
 def get_can_private_key() -> bytes | str:
-    """Returns CAN_PRIVATE_KEY if set, otherwise the PEM of the RSA key behind the local JWKS."""
-    env_key = os.getenv('CAN_PRIVATE_KEY')
+    """Returns JWKS_PRIVATE_KEY if set, otherwise the PEM of the RSA key behind the local JWKS."""
+    env_key = os.getenv('JWKS_PRIVATE_KEY_PEM_RSA')
     if env_key:
         return env_key
-    rsa_key, _unused_ec_key = _local_private_keys()
+    rsa_key, _unused_ec_key = _test_private_keys()
     return rsa_key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,

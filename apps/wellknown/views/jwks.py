@@ -36,7 +36,7 @@ def _load_private_key_from_env(env_var: str, key_type: type):
 
 # the lru_cache is used so that the possible creation of keypairs only happens once
 @lru_cache(maxsize=1)
-def _local_private_keys() -> tuple:
+def _test_private_keys() -> tuple:
     """Return the ``(rsa_key, ec_key)`` private keys used to sign ``client_assertion`` JWTs.
 
     ``JWKS_PRIVATE_KEY_PEM_RSA`` and ``JWKS_PRIVATE_KEY_PEM_EC`` (P-384) supply the keys. Deployed
@@ -63,7 +63,7 @@ def _configured_jwks() -> dict | None:
 
 def _local_jwks() -> dict:
     """Build a public-only JWKS for local development, one key per accepted JWT algorithm."""
-    rsa_key, ec_key = _local_private_keys()
+    rsa_key, ec_key = _test_private_keys()
 
     keys = []
     for alg in CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS:
@@ -97,9 +97,9 @@ def _configured_kid(jwks: dict, alg: str, private_key) -> str:
     )
 
 
-def get_local_signing_key_and_kid(alg: str) -> tuple:
+def get_testing_signing_key_and_kid(alg: str) -> tuple:
     """Return the ``(private_key, kid)`` that signs for ``alg``, matching the key served by ``jwks_json``."""
-    rsa_key, ec_key = _local_private_keys()
+    rsa_key, ec_key = _test_private_keys()
     private_key = ec_key if alg == AUTH_SIGNING_ALG_ES384 else rsa_key
 
     jwks = _configured_jwks()
