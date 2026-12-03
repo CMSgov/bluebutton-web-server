@@ -36,6 +36,7 @@ from apps.test import BaseApiTest
 from hhs_oauth_server.settings.base import MOCK_FHIR_ENDPOINT_HOSTNAME
 
 
+@override_switch('enable_v1', active=True)
 class TestApplicationRegistrationView(BaseApiTest):
     maxDiff = 2000
 
