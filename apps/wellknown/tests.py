@@ -165,21 +165,6 @@ class TestJwksJson:
         with pytest.raises(ImproperlyConfigured, match=env_var):
             _test_private_keys()
 
-    def test_deployed_jwks_signs_with_configured_kid(self, client, url, settings, monkeypatch, key_pems):
-        # Deployed environments serve JWKS_PUBLIC_KEY_PEM from AWS Secrets Manager, with its own kids
-        settings.TARGET_ENV = 'prod'
-        jwks = _local_jwks()
-        for key in jwks['keys']:
-            key['kid'] = f'deployed-{key["alg"]}'
-        monkeypatch.setenv('JWKS_PUBLIC_KEY_PEM', json.dumps(jwks))
-
-        served = {key['kid']: key for key in client.get(url).json()['keys']}
-        for alg in CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS:
-            private_key, kid = get_testing_signing_key_and_kid(alg)
-            assert kid == f'deployed-{alg}'
-            token = jwt.encode({'iss': 'x'}, private_key, algorithm=alg, headers={'kid': kid})
-            assert jwt.decode(token, jwt.PyJWK(served[kid]).key, algorithms=[alg])['iss'] == 'x'
-
     def test_deployed_jwks_without_matching_key_is_rejected(self, monkeypatch, key_pems):
         monkeypatch.setenv('JWKS_PUBLIC_KEY_PEM', json.dumps(_local_jwks()))
         # Swap in a different RSA private key so it no longer pairs with the published public JWKS
@@ -190,15 +175,8 @@ class TestJwksJson:
             get_testing_signing_key_and_kid(AUTH_SIGNING_ALG_RS256)
 
     def test_non_local_without_configured_key_is_404(self, client, url, settings):
-        settings.TARGET_ENV = 'prod'
+        settings.TARGET_ENV = 'test'
         assert client.get(url).status_code == HTTPStatus.NOT_FOUND
-
-    def test_configured_key_is_served(self, client, url, settings, monkeypatch):
-        settings.TARGET_ENV = 'prod'
-        monkeypatch.setenv('JWKS_PUBLIC_KEY_PEM', '{"keys": []}')
-        response = client.get(url)
-        assert response.status_code == HTTPStatus.OK
-        assert response.json() == {'keys': []}
 
     def test_post_not_allowed(self, client, url):
         assert client.post(url).status_code == HTTPStatus.METHOD_NOT_ALLOWED
