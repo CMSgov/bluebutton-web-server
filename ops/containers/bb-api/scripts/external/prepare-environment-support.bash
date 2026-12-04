@@ -315,6 +315,9 @@ configure_slsx () {
 }
 
 # Needed to add this for Asymmetric Auth and CAN integration tests. 
+# The generation of keypairs is necessary here for cross process functionality
+# apps/wellknown/views/jwks.py does generate a key of its own if the JWKS keys are unset, but those only live in the memory of the process that created it
+# This is needed to work around those cases as it will set the key before the stack is up
 configure_integration_credentials_if_local () {
     if [[ "${TARGET_ENV}" == "local" || "${TARGET_ENV}" == "codebuild" ]]; then
             # Deployed environments (test, sandbox, prod) get these from AWS Secrets Manager instead.
