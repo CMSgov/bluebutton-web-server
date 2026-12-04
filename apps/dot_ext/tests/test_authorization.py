@@ -1956,6 +1956,7 @@ class TestAuthorizationView(BaseApiTest):
         ('patient/Patient.rs patient/AuditEvent.r', 'oauth2_provider_v3:authorize-v3', False, 'Invalid scopes.'),
     ],
 )
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_failure_on_authorize_non_v3_with_audit_event_scope(
     create_application, scope, auth_url, enable_auditevents_switch_active, expected_message

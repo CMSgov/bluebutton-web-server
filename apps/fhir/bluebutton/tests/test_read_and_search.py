@@ -144,6 +144,7 @@ def test_fhir_conformance_filter():
 # ---------------------------------------------------------------------------
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 @patch('apps.dot_ext.throttling.TokenRateThrottle.get_rate')
 def test_read_throttle(mock_rates, client, version, sample_fhir_id, bene_access_token):
@@ -239,6 +240,7 @@ def test_read_throttle(mock_rates, client, version, sample_fhir_id, bene_access_
 # ---------------------------------------------------------------------------
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_request(client, version, sample_fhir_id, fhir_url, bene_access_token, expected_search_request):
     access_token = bene_access_token(scope=PATIENT_READ_SCOPE)
@@ -276,6 +278,7 @@ def test_search_request(client, version, sample_fhir_id, fhir_url, bene_access_t
         assert '_count=5' in response.json()['link'][0]['url']
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_request_unauthorized(client, db, version):
     response = client.get(reverse(SEARCH_PATIENT_URLS[version]), Authorization='Bearer bogus')
@@ -283,6 +286,7 @@ def test_search_request_unauthorized(client, db, version):
     assert response.status_code == HTTPStatus.UNAUTHORIZED
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_request_access_token_query_param(client, version, bene_access_token):
     access_token = bene_access_token(scope=PATIENT_READ_SCOPE)
@@ -298,6 +302,7 @@ def test_search_request_access_token_query_param(client, version, bene_access_to
     )
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_request_not_found(
     client, version, sample_fhir_id, fhir_url, bene_access_token, expected_search_request
@@ -323,6 +328,7 @@ def test_search_request_not_found(
         assert response.status_code == HTTPStatus.NOT_FOUND
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_emptyset(client, version, bene_access_token):
     access_token = bene_access_token(scope=EOB_READ_SCOPE)
@@ -352,6 +358,7 @@ def test_search_emptyset(client, version, bene_access_token):
 
 
 @pytest.mark.parametrize('bfd_status_code', (500, 400))
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_request_failed(
     client,
@@ -385,6 +392,7 @@ def test_search_request_failed(
 
 
 @pytest.mark.parametrize('bfd_status_code', (500, 400))
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_request_failed_no_fhir_id_match(
     client,
@@ -434,6 +442,7 @@ def test_search_request_failed_no_fhir_id_match(
         assert response.status_code == HTTPStatus.BAD_GATEWAY
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_search_parameters_request(client, version, sample_fhir_id, fhir_url, bene_access_token):
     access_token = bene_access_token(scope=EOB_READ_SCOPE)
@@ -527,6 +536,7 @@ def test_search_parameters_request(client, version, sample_fhir_id, fhir_url, be
 # ---------------------------------------------------------------------------
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_read_request_failed_no_fhir_id(client, version, sample_fhir_id, bene_access_token):
     # Note: no scope override — this exercises the default token scope.
@@ -565,6 +575,7 @@ def test_read_request_failed_no_fhir_id(client, version, sample_fhir_id, bene_ac
         assert response.status_code == HTTPStatus.FORBIDDEN
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_read_request(client, version, sample_fhir_id, bene_access_token, expected_read_request):
     access_token = bene_access_token()
@@ -616,6 +627,7 @@ def test_read_request(client, version, sample_fhir_id, bene_access_token, expect
         assert response.status_code == HTTPStatus.OK
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_read_eob_request(client, version, sample_fhir_id, bene_access_token):
     access_token = bene_access_token()
@@ -641,6 +653,7 @@ def test_read_eob_request(client, version, sample_fhir_id, bene_access_token):
         assert response.status_code == HTTPStatus.OK
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_read_coverage_request(client, version, sample_fhir_id, bene_access_token):
     access_token = bene_access_token()
@@ -673,6 +686,7 @@ def test_read_coverage_request(client, version, sample_fhir_id, bene_access_toke
 # ---------------------------------------------------------------------------
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_application_first_last_active(client, version, sample_fhir_id, bene_access_token):
     access_token = bene_access_token()
@@ -728,6 +742,7 @@ def test_application_first_last_active(client, version, sample_fhir_id, bene_acc
     assert application.last_active != prev_last_active
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_permission_deny_fhir_request_on_disabled_app_org(client, version, bene_access_token):
     access_token = bene_access_token()
@@ -786,6 +801,7 @@ def test_permission_deny_fhir_request_on_disabled_app_org(client, version, bene_
 # ---------------------------------------------------------------------------
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_read_on_different_fhir_id_than_associated_with_token(client, version, sample_fhir_id, bene_access_token):
     """
@@ -815,6 +831,7 @@ def test_read_on_different_fhir_id_than_associated_with_token(client, version, s
     assert json_response['detail'] == 'Not found.'
 
 
+@override_switch('enable_v1', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_read_on_fhir_id_that_does_not_exist(client, version, bene_access_token):
     """
