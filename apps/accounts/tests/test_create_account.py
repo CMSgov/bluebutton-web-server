@@ -21,6 +21,7 @@ from apps.fhir.bluebutton.models import Crosswalk
 from apps.logging.utils import cleanup_logger, get_log_content, redirect_loggers_custom
 
 
+@override_switch('enable_v1', active=True)
 class CreateDeveloperAccountTestCase(TestCase):
     """
     Test Developer Account Creation

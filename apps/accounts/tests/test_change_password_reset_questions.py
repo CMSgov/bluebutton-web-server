@@ -8,6 +8,7 @@ from apps.accounts.models import UserProfile
 from apps.constants import USER_TYPE_DEV
 
 
+@override_switch('enable_v1', active=True)
 class ChangePasswordResetQuestionsTestCase(TestCase):
     """
     Test Changing the password reset questions

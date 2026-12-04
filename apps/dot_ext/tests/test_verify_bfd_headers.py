@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 
 from httmock import HTTMock, all_requests
 from oauth2_provider.models import AccessToken
+from waffle.testutils import override_switch
 
 from apps.authorization.models import DataAccessGrant
 from apps.capabilities.models import ProtectedCapability
@@ -34,6 +35,7 @@ def create_patient_capability(group, fhir_prefix, title='My general patient and 
     return c
 
 
+@override_switch('enable_v1', active=True)
 class TestBFDHeaders(BaseApiTest):
     def fetching_data(self, sender, request=None, **kwargs):
         hdr = request.headers.get('includeAddressFields')

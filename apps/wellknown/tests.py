@@ -34,6 +34,7 @@ class TestOpenIDConnectConfiguration:
     Test OpenIDConnectConfiguration URI
     """
 
+    @override_switch('enable_v1', active=True)
     def test_valid_response(self, client, settings):
         """
         Valid User can login

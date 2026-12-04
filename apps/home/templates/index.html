@@ -26,20 +26,20 @@ applications, services and research programs they trust.
 {% block bannerCallToActionButtons %}
 {% if 'apps.testclient' in export_settings.INSTALLED_APPS %}
 {% switch "show_testclient_link" %}
-<a class="cta-button ds-u-margin-y--1" href="{% url 'accounts_create_account' %}" aria-label="Create an Account"
+<a class="cta-button ds-u-margin-y--1" href="{% url 'accounts_create_account_v2' %}" aria-label="Create an Account"
   target="_self">
   Create an Account
   <i data-feather="arrow-right"></i>
 </a>
 {% else %}
-<a class="cta-button ds-u-margin-y--1" href="https://sandbox.bluebutton.cms.gov/v1/accounts/create"
+<a class="cta-button ds-u-margin-y--1" href="https://sandbox.bluebutton.cms.gov/v2/accounts/create"
   aria-label="Create an Account" target="_self">
   Create an Account
   <i data-feather="arrow-right"></i>
 </a>
 {% endswitch %}
 {% else %}
-<a class="cta-button ds-u-margin-y--1" href="https://sandbox.bluebutton.cms.gov/v1/accounts/create"
+<a class="cta-button ds-u-margin-y--1" href="https://sandbox.bluebutton.cms.gov/v2/accounts/create"
   aria-label="Create an Account" target="_self">
   Create an Account
   <i data-feather="arrow-right"></i>

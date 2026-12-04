@@ -2,11 +2,13 @@ import json
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.urls import reverse
+from waffle.testutils import override_switch
 
 from apps.accounts.constants import ENCODED
 from apps.test import BaseApiTest
 
 
+@override_switch('enable_v1', active=True)
 class TestUserSelfEndpoint(BaseApiTest):
     """
     Tests for the /user/self/ api endpoint.

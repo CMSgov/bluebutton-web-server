@@ -17,12 +17,12 @@
 {% endblock %}
 
 {% block bannerCallToActionButtons %}
-<a class="cta-button ds-u-margin-y--1" href="{% url "oauth2_provider:update" application.id %}" aria-label="Edit App" target="_self">
+<a class="cta-button ds-u-margin-y--1" href="{% url "oauth2_provider_v2:update-v2" application.id %}" aria-label="Edit App" target="_self">
   Edit Application
   <i data-feather="edit"></i>
 </a>
 
-<a class="cta-button ds-u-margin-y--1" href="{% url "oauth2_provider:delete" application.id %}" aria-label="Delete App" target="_self">
+<a class="cta-button ds-u-margin-y--1" href="{% url "oauth2_provider_v2:delete-v2" application.id %}" aria-label="Delete App" target="_self">
     Delete Application
     <i data-feather="trash-2"></i>
   </a>
