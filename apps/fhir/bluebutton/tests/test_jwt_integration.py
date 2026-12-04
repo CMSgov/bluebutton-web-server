@@ -66,7 +66,7 @@ TEST_APP_KID = 'local-jwks-rs384'
 is_client_enabled = ENABLE_CLIENT.lower() == 'true'
 
 
-def get_can_private_key() -> bytes | str:
+def get_test_private_key() -> bytes | str:
     """Returns JWKS_PRIVATE_KEY if set, otherwise the PEM of the RSA key behind the local JWKS."""
     env_key = os.getenv('JWKS_PRIVATE_KEY_PEM_RSA')
     if env_key:
@@ -302,7 +302,7 @@ def get_can_payload(driver: webdriver.Chrome, app_client_id: str, scope: str) ->
     # Use the private key to sign the payload and create a client_assertion JWT
     client_assertion = jwt.encode(
         ial_payload,
-        get_can_private_key(),
+        get_test_private_key(),
         algorithm='RS384',
         headers={'kid': TEST_APP_KID, 'typ': 'JWT'},
     )
@@ -675,7 +675,7 @@ def test_asymmetric_auth_flow_integration(
         ial_payload = construct_asymmetric_auth_payload(client_id)
         client_assertion = jwt.encode(
             ial_payload,
-            get_can_private_key(),
+            get_test_private_key(),
             algorithm='RS384',
             headers={
                 'kid': TEST_APP_KID,
