@@ -22,6 +22,7 @@ from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
     create_authorization_header,
+    format_relationships_data,
     get_api_version_number_from_url,
     log_jwt_auth,
     remove_application_user_pair_tokens_data_access,
@@ -449,3 +450,61 @@ def test_validate_symmetric_client_secret(post_data, headers, expected_result):
 
     assert passed_validation is expected_result['passed']
     assert error_message == expected_result['message']
+
+
+@pytest.mark.parametrize(
+    'user_relationships, expected_result',
+    [
+        # single user, no expiry to format
+        (
+            [
+                {
+                    'beneFirstName': 'Jane',
+                    'beneLastName': 'Smith',
+                    'createdTime': 1794602487,
+                    'expiresAt': None,
+                    'id': '1404f7a1-c33f-480e-9925-23a34b1f7ce5',
+                    'proxyType': 'caregiver',
+                    'role': 'full',
+                    'roleLevel': 90,
+                    'scopes': ['enrollment'],
+                    'status': 'active',
+                    'updatedTime': 1794602487,
+                    'userFirstName': 'John',
+                    'userLastName': 'Smith',
+                }
+            ],
+            {'beneFirstName': 'Jane', 'formatted_expires_at': ''},
+        ),
+        # single user, no expiry to format
+        (
+            [
+                {
+                    'beneFirstName': 'Jane',
+                    'beneLastName': 'Smith',
+                    'createdTime': 1794602487,
+                    'expiresAt': 1294602487,
+                    'id': '1404f7a1-c33f-480e-9925-23a34b1f7ce5',
+                    'proxyType': 'caregiver',
+                    'role': 'full',
+                    'roleLevel': 90,
+                    'scopes': ['enrollment'],
+                    'status': 'active',
+                    'updatedTime': 1794602487,
+                    'userFirstName': 'John',
+                    'userLastName': 'Smith',
+                }
+            ],
+            {'beneFirstName': 'Jane', 'formatted_expires_at': 'Authorization Expired'},
+        ),
+    ],
+)
+def test_format_relationships_data(user_relationships, expected_result):
+    """
+    Test successful and unsuccessful outcomes of format_relationships_data
+    """
+
+    formatted_relationships = format_relationships_data(user_relationships)
+
+    assert formatted_relationships[0]['beneFirstName'] == expected_result['beneFirstName']
+    assert formatted_relationships[0]['formatted_expires_at'] == expected_result['formatted_expires_at']

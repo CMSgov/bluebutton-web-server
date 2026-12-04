@@ -2,7 +2,9 @@ import binascii
 import hashlib
 import os
 import re
+import time
 from base64 import b64decode, b64encode
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Any
 
@@ -42,6 +44,7 @@ from apps.dot_ext.constants import (
     CLEAR_LOWER_ISS,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
+    RELATIONSHIP_EXPIRATION_SOON_DAYS,
 )
 from apps.dot_ext.models import AccessTokenExtension, Application
 from apps.versions import VersionNotMatched, Versions
@@ -633,3 +636,44 @@ def tkn_checksum(token: Any) -> str:
     else:
         token_checksum = None
     return token_checksum
+
+
+def format_relationships_data(user_relationships: dict[str, str]) -> dict[str, str]:
+    print(user_relationships)
+    """Helper function to add information to a user object that will inform css class changes on the v3 auth page.
+
+    Args:
+    formatted_relationships: the object at request.session['user_relationships'] as returned by the slsx relationships call
+
+    Returns:
+        formatted_relationships: now with fields to control that user's selection card on v3 auth
+    """
+
+    # expiration date logic
+    for index, relationship in enumerate(user_relationships):
+        if relationship['expiresAt'] is not None:
+            # permission is already expired
+            if relationship['expiresAt'] <= time.time():
+                user_relationships[index]['expires_class'] = 'expire-text--red'
+                user_relationships[index]['formatted_expires_at'] = 'Authorization Expired'
+                user_relationships[index]['disable_expired'] = 'disabled'
+                user_relationships[index]['disable_button'] = 'ds-c-button--disabled'
+            else:
+                # format expiresAt month/day/year
+                dt = datetime.fromtimestamp(int(relationship['expiresAt']))
+                formatted_date = dt.strftime('%m-%d-%Y')
+                date_text = 'Authorization ends ' + formatted_date
+                user_relationships[index]['formatted_expires_at'] = date_text
+                user_relationships[index]['disable_expired'] = ''
+                user_relationships[index]['disable_button'] = ''
+
+                # if expiry is less than a month away, red text
+                diff = int(relationship['expiresAt']) - time.time()
+                if diff <= (timedelta(days=RELATIONSHIP_EXPIRATION_SOON_DAYS).total_seconds()):
+                    user_relationships[index]['expires_class'] = 'expire-text--red'
+                else:
+                    user_relationships[index]['expires_class'] = 'expire-text'
+        else:
+            # indefinite permission
+            user_relationships[index]['formatted_expires_at'] = ''
+    return user_relationships
