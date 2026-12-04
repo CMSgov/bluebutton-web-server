@@ -571,7 +571,7 @@ def log_jwt_auth(
     request: HttpRequest,
     status_code: int,
     app: Application,
-    log_type: str = 'Authentication:jwt',
+    log_type: str = 'request_response_middleware',
     **kwargs,
 ) -> None:
     """Utility function to help with logging jwt authentication and validation successes and failures"""
