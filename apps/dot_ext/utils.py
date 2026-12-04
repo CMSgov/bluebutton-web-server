@@ -574,11 +574,7 @@ def log_jwt_auth(
     request: HttpRequest,
     status_code: int,
     app: Application,
-    error_message: str = None,
-    log_type: str = 'Authentication:jwt',
-    csp_issuer: str = None,
-    patient_match_found: bool = None,
-    fhir_id: str = None,
+    log_type: str = 'request_response_middleware',
     **kwargs,
 ) -> None:
     """Utility function to help with logging jwt authentication and validation successes and failures"""
@@ -596,10 +592,6 @@ def log_jwt_auth(
         'app_id': app.id if app else None,
         'app_name': app.name if app else None,
         'app_client_id': app.client_id if app else None,
-        'csp': csp_issuer,
-        'patient_match_found': patient_match_found,
-        'patient': fhir_id,
-        'error_message': error_message,
     }
     log_dict.update(kwargs)
 

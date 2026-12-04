@@ -888,29 +888,31 @@ class TokenView(DotTokenView):
                         fhir_id = extract_fhir_id_from_patient(patient)
                         user = self._create_or_retrieve_user(mbi, fhir_id, request)
                         # Log successful patient match
+                        # patient, csp, and patient_match_found are added here for metrics calculations
                         log_jwt_auth(
                             request=request,
                             app=app,
                             auth_status='OK',
                             status_code=HTTPStatus.OK,
                             grant_type=grant_type,
-                            csp_issuer=csp_issuer,
+                            csp=csp_issuer,
                             patient_match_found=patient_match_found,
-                            fhir_id=fhir_id,
+                            patient=fhir_id,
                         )
 
                         create_or_update_data_access_grant_client_credential_flow(user, app)
                     else:
                         # Log unsuccessful patient match
+                        # patient, csp, and patient_match_found are added here for metrics calculations
                         log_jwt_auth(
                             request=request,
                             app=app,
                             auth_status='FAIL',
                             status_code=HTTPStatus.UNAUTHORIZED,
                             grant_type=grant_type,
-                            csp_issuer=csp_issuer,
+                            csp=csp_issuer,
                             patient_match_found=patient_match_found,
-                            fhir_id=None,
+                            patient=None,
                             error_message=PATIENT_DATA_CANNOT_BE_FOUND,
                         )
                         # We return a 401 here because the token request wasn't authorized since we couldn't verify a single patient
