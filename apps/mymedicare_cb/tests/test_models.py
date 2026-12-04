@@ -75,7 +75,12 @@ class BeneficiaryLoginTest(TestCase):
         slsx_client = OAuth2ConfigSLSx(args)
 
         bene = create_beneficiary_record_from_slsx_client(
-            slsx_client, fhir_id_v2=args['fhir_id_v2'], fhir_id_v3=args['fhir_id_v3']
+            slsx_client,
+            slsx_client.firstname,
+            slsx_client.lastname,
+            '1960-01-01',
+            fhir_id_v2=args['fhir_id_v2'],
+            fhir_id_v3=args['fhir_id_v3'],
         )
         self.assertTrue(bene.pk > 0)  # asserts that it was saved to the db
         self.assertEqual(bene.username, args['username'])
@@ -89,7 +94,9 @@ class BeneficiaryLoginTest(TestCase):
     def test_create_beneficiary_record_min(self):
         args = {'username': '001010101010110', 'user_hicn_hash': DEFAULT_HICN_HASH, 'fhir_id_v2': '00001'}
         slsx_client = OAuth2ConfigSLSx(args)
-        bene = create_beneficiary_record_from_slsx_client(slsx_client, fhir_id_v2=args['fhir_id_v2'])
+        bene = create_beneficiary_record_from_slsx_client(
+            slsx_client, slsx_client.firstname, slsx_client.lastname, '1960-01-01', fhir_id_v2=args['fhir_id_v2']
+        )
         self.assertEqual(bene.crosswalk.user_hicn_hash, args['user_hicn_hash'])
         self.assertEqual(bene.crosswalk.fhir_id_v2, args['fhir_id_v2'])
 
@@ -107,7 +114,9 @@ class BeneficiaryLoginTest(TestCase):
             'email': DEFAULT_EMAIL,
         }
         slsx_client = OAuth2ConfigSLSx(args)
-        bene = create_beneficiary_record_from_slsx_client(slsx_client, fhir_id_v3=args['fhir_id_v3'])
+        bene = create_beneficiary_record_from_slsx_client(
+            slsx_client, slsx_client.firstname, slsx_client.lastname, '1960-01-01', fhir_id_v3=args['fhir_id_v3']
+        )
         self.assertTrue(bene.pk > 0)  # asserts that it was saved to the db
         self.assertEqual(bene.username, args['username'])
         self.assertEqual(bene.crosswalk.user_hicn_hash, args['user_hicn_hash'])
@@ -128,7 +137,9 @@ class BeneficiaryLoginTest(TestCase):
             'email': DEFAULT_EMAIL,
         }
         slsx_client = OAuth2ConfigSLSx(args)
-        bene = create_beneficiary_record_from_slsx_client(slsx_client, fhir_id_v2=args['fhir_id_v2'])
+        bene = create_beneficiary_record_from_slsx_client(
+            slsx_client, slsx_client.firstname, slsx_client.lastname, '1960-01-01', fhir_id_v2=args['fhir_id_v2']
+        )
         self.assertTrue(bene.pk > 0)  # asserts that it was saved to the db
         self.assertEqual(bene.username, args['username'])
         self.assertEqual(bene.crosswalk.user_hicn_hash, args['user_hicn_hash'])
@@ -253,6 +264,9 @@ class BeneficiaryLoginTest(TestCase):
             with self.assertRaisesRegex(case['exception'], case['exception_mesg']):
                 create_beneficiary_record_from_slsx_client(
                     slsx_client,
+                    slsx_client.firstname,
+                    slsx_client.lastname,
+                    '1960-01-01',
                     fhir_id_v2=case['args'].get('fhir_id_v2', None),
                     fhir_id_v3=case['args'].get('fhir_id_v3', None),
                 )
@@ -272,12 +286,20 @@ class BeneficiaryLoginTest(TestCase):
         }
         slsx_client0 = OAuth2ConfigSLSx(first_user)
         create_beneficiary_record_from_slsx_client(
-            slsx_client0, fhir_id_v2=first_user.get('fhir_id_v2', None), fhir_id_v3=first_user.get('fhir_id_v3', None)
+            slsx_client0,
+            slsx_client0.firstname,
+            slsx_client0.lastname,
+            '1960-01-01',
+            fhir_id_v2=first_user.get('fhir_id_v2', None),
+            fhir_id_v3=first_user.get('fhir_id_v3', None),
         )
         with self.assertRaisesRegex(ValidationError, 'user already exists'):
             slsx_client1 = OAuth2ConfigSLSx(second_user)
             create_beneficiary_record_from_slsx_client(
                 slsx_client1,
+                slsx_client1.firstname,
+                slsx_client1.lastname,
+                '1960-01-01',
                 fhir_id_v2=second_user.get('fhir_id_v2', None),
                 fhir_id_v3=second_user.get('fhir_id_v3', None),
             )
@@ -353,12 +375,22 @@ class BeneficiaryLoginTest(TestCase):
             arg0 = case['args'][0]
             slsx_client0 = OAuth2ConfigSLSx(case['args'][0])
             first_user_record = create_beneficiary_record_from_slsx_client(
-                slsx_client0, fhir_id_v2=arg0.get('fhir_id_v2', None), fhir_id_v3=arg0.get('fhir_id_v3', None)
+                slsx_client0,
+                slsx_client0.firstname,
+                slsx_client0.lastname,
+                '1960-01-01',
+                fhir_id_v2=arg0.get('fhir_id_v2', None),
+                fhir_id_v3=arg0.get('fhir_id_v3', None),
             )
             arg1 = case['args'][1]
             slsx_client1 = OAuth2ConfigSLSx(arg1)
             second_user_record = create_beneficiary_record_from_slsx_client(
-                slsx_client1, fhir_id_v2=arg1.get('fhir_id_v2', None), fhir_id_v3=arg1.get('fhir_id_v3', None)
+                slsx_client1,
+                slsx_client1.firstname,
+                slsx_client1.lastname,
+                '1960-01-01',
+                fhir_id_v2=arg1.get('fhir_id_v2', None),
+                fhir_id_v3=arg1.get('fhir_id_v3', None),
             )
             assert first_user_record.crosswalk.__dict__[name] == second_user_record.crosswalk.__dict__[name]
 

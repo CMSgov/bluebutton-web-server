@@ -235,6 +235,9 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
 
         user = create_beneficiary_record_from_slsx_client(
             slsx_client,
+            bfd_beneficiary_first_name,
+            bfd_beneficiary_last_name,
+            bfd_beneficiary_date_of_birth,
             fhir_id_v2=bfd_fhir_id_v2,
             fhir_id_v3=bfd_fhir_id_v3,
             user_id_type=version_user_id_type,
@@ -295,15 +298,29 @@ def _match_fhir_id_error_should_be_checked(
 
 
 def create_beneficiary_record_from_slsx_client(
-    slsx_client: OAuth2ConfigSLSx, fhir_id_v2=None, fhir_id_v3=None, user_id_type='H', request=None
+    slsx_client: OAuth2ConfigSLSx,
+    beneficiary_first_name: str,
+    beneficiary_last_name: str,
+    bfd_beneficiary_date_of_birth: str,
+    fhir_id_v2=None,
+    fhir_id_v3=None,
+    user_id_type='H',
+    request=None,
 ) -> User:
+    if beneficiary_first_name is None or beneficiary_first_name == '':
+        beneficiary_first_name = slsx_client.firstname
+
+    if beneficiary_last_name is None or beneficiary_last_name == '':
+        beneficiary_last_name = slsx_client.lastname
+
     return create_beneficiary_record(
         slsx_client.user_id,
         slsx_client.mbi,
         slsx_client.hicn_hash,
-        slsx_client.firstname,
-        slsx_client.lastname,
+        beneficiary_first_name,
+        beneficiary_last_name,
         slsx_client.email,
+        bfd_beneficiary_date_of_birth,
         fhir_id_v2,
         fhir_id_v3,
         user_id_type,
@@ -319,6 +336,7 @@ def create_beneficiary_record(
     firstname='',
     lastname='',
     email='',
+    date_of_birth='',
     fhir_id_v2=None,
     fhir_id_v3=None,
     user_id_type='H',
@@ -406,6 +424,7 @@ def create_beneficiary_record(
             fhir_id_v2=fhir_id_v2,
             fhir_id_v3=fhir_id_v3,
             user_id_type=user_id_type,
+            date_of_birth=date_of_birth,
         )
 
         # Extra user information
