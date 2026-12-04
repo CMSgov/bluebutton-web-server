@@ -963,3 +963,54 @@ def determine_eob_search_parameter_to_add(query_param: str, part_d_eob_only: boo
         return 'NCH,DDPS'
 
     return None
+
+
+def get_date_of_birth_from_patient_response(patient_data: dict) -> Optional[str]:
+    """Utility function to extract the date of birth from a patient response from BFD
+
+    Args:
+        patient_data (dict): Patient data response from BFD
+
+    Returns:
+        Optional[str]: The date of birth of the patient
+    """
+    try:
+        patient_entry = patient_data.get('entry', [])[0]
+        patient = patient_entry.get('resource', {})
+        patient_birth_date = patient.get('birthDate')
+        return patient_birth_date
+    except (IndexError, KeyError):
+        return None
+
+
+def get_patient_first_and_last_name(patient_data: dict) -> tuple[Optional[str], Optional[str]]:
+    """
+    Extracts and formats the patient's first and last name values from a FHIR Bundle or Patient resource.
+    Returns the first given name as the first name. Does not currently prefer any name type
+
+    Args:
+        patient_data: A FHIR Bundle dict or a Patient resource dict.
+
+    Returns:
+        A tuple of two optional strings
+    """
+    # Support both a raw Patient resource or a Bundle
+    if patient_data.get('resourceType') == 'Bundle':
+        entries = patient_data.get('entry', [])
+        if not entries:
+            return None, None
+        patient = entries[0].get('resource', {})
+    else:
+        patient = patient_data
+
+    names = patient.get('name', [])
+    if not names:
+        return None, None
+
+    try:
+        first_name = names[0].get('given', [])
+        last_name = names[0].get('family', '')
+
+        return first_name[0], last_name
+    except IndexError:
+        return None, None

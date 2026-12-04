@@ -92,6 +92,10 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
     bfd_fhir_id_v2 = versioned_match_fhir_id_results[Versions.V2].fhir_id
     bfd_fhir_id_v3 = versioned_match_fhir_id_results[Versions.V3].fhir_id
 
+    bfd_beneficiary_date_of_birth = request.session.get('beneficiary_date_of_birth')
+    bfd_beneficiary_first_name = request.session.get('beneficiary_first_name')
+    bfd_beneficiary_last_name = request.session.get('beneficiary_last_name')
+
     # Because we still get v1 authorize and refresh token calls, we can't assume
     # that the version for the request will be 2 or 3. If the call is not for v2 or v3
     # we default to user_id coming from v2
@@ -135,6 +139,10 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
         ):
             update_fhir_id = True
 
+        update_beneficiary_demographic_data = False
+        if bfd_beneficiary_date_of_birth is not None and user.crosswalk.date_of_birth != bfd_beneficiary_date_of_birth:
+            update_beneficiary_demographic_data = True
+
         # Update Crosswalk if the user_mbi is null, but we have an mbi value from SLSx or
         # if the saved user_mbi value is different than what SLSx has
         if (
@@ -143,6 +151,7 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
             or user.crosswalk.user_id_type != version_user_id_type
             or hicn_updated
             or update_fhir_id
+            or update_beneficiary_demographic_data
         ):
             # Log crosswalk before state
             log_dict.update(
@@ -153,6 +162,7 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
                         'fhir_id_v2': bfd_fhir_id_v2,
                         'fhir_id_v3': bfd_fhir_id_v3,
                         'user_id_type': user.crosswalk.user_id_type,
+                        # TODO: Can/should we log DOB?
                     },
                 }
             )
@@ -163,6 +173,13 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
                 if update_fhir_id:
                     user.crosswalk.fhir_id_v2 = bfd_fhir_id_v2
                     user.crosswalk.fhir_id_v3 = bfd_fhir_id_v3
+
+                if update_beneficiary_demographic_data:
+                    user.crosswalk.date_of_birth = bfd_beneficiary_date_of_birth
+                    user.first_name = bfd_beneficiary_first_name
+                    user.last_name = bfd_beneficiary_last_name
+                    user.save()
+
                 # Update crosswalk per changes
                 # Only update user_id_type if we have a valid hash_lookup_type from FHIR match
                 user.crosswalk.user_id_type = version_user_id_type

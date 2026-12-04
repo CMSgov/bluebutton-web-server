@@ -139,6 +139,12 @@ class Crosswalk(models.Model):
         db_column='user_mbi',
         db_index=True,
     )
+    date_of_birth = models.DateField(
+        verbose_name='Date of Birth',
+        null=True,
+        default=None,
+        blank=True,
+    )
 
     def __str__(self):
         return '%s %s' % (self.user.first_name, self.user.last_name)
