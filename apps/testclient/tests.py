@@ -440,6 +440,7 @@ class BlueButtonClientApiFhirTest(TestCase):
 
 
 @pytest.mark.integration
+@override_switch('enable_v1', active=True)
 class BlueButtonClientApiFhirMetadataDiscoveryTest(TestCase):
     """
     Test the BlueButton Discovery Endpoints
