@@ -450,8 +450,6 @@ class AuthorizationView(DotAuthorizationView):
         set_session_auth_flow_trace_value(self.request, 'auth_share_demographic_scopes', share_demographic_scopes)
 
         # Default the user sharing their SAMHSA data to True, and if it is v3, check to see what the value is
-        # Also if it is v3, see if there was another user whose information is being sent,
-        # as it could be a proxy user with caregiver access sending the data
         user_approves_sharing_samhsa_data = True
         share_samhsa_log_str = ''
         if self.version == Versions.V3:

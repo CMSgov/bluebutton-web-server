@@ -219,8 +219,7 @@ a {
                                 <button class="select-button ds-c-button ds-c-button--solid" data-value=0 id="select">{% trans "Select" %}</button>
                             </div>
                             <br>
-                        {% if relationships|length > 1 %}
-                            {% for user in relationships|slice:":2" %}
+                            {% for user in relationships|slice:"1:3" %}
                             <div class="ds-c-card" data-name ="{{user.beneFirstName}} {{user.beneLastName}}'s">
                                     <div class="ds-text-heading--xl ds-u-margin-bottom--3" style="overflow-wrap: break-word; word-break: break-all; text-align: center; margin: 0px !important;">{{user.beneFirstName}} {{user.beneLastName}}</div>
                                     <p class={{user.expires_class}}>{{user.formatted_expires_at}}</p>
@@ -229,9 +228,9 @@ a {
                             {% endfor %}
                         {% endif %}
                     </div>
-                        {% if relationships|length > 2 %}
+                        {% if relationships|length > 3 %}
                             <div style="font-family: Rubik; color: #262626; display: flex; align-items: center;;">
-                                {% for user in relationships|slice:"2:" %}
+                                {% for user in relationships|slice:"3:" %}
                                     <div class="ds-c-card" data-name ="{{user.beneFirstName}} {{user.beneLastName}}'s">
                                         <div class="ds-text-heading--xl ds-u-margin-bottom--3" style="overflow-wrap: break-word; word-break: break-all; text-align: center; margin: 0px !important;">{{user.beneFirstName}} {{user.beneLastName}}</div>
                                         <p class:{{user.expires_class}}>{{user.formatted_expires_at}}</p>
@@ -240,7 +239,6 @@ a {
                                 {% endfor %}
                             </div>
                         {% endif %}
-                {% endif %}
                 {% if relationships %}<span id=whenSelected hidden>{% endif %}
                     {% if not error %}
                     <p class="ds-text-heading--xl ds-u-margin-bottom--3" style="margin-top: 16px; margin-bottom: 16px !important; color: #262626;">
@@ -602,18 +600,32 @@ a {
             const button = event.target.closest('.select-button');
             if (!button) return;
             if(button.disabled) return;
+            if (button.textContent == 'Selected') {
+                document.querySelectorAll('.select-button').forEach(element => {
+                element.parentElement.className = 'ds-c-card';
+                    element.disabled = false;
+                    element.className = 'select-button ds-c-button ds-c-button--solid';
+                    element.textContent = 'Select'
+            });
+            showSpan = document.getElementById("whenSelected");
+            showSpan.hidden = true;
+ 
+                return
+            }
 
             document.querySelectorAll('.select-button').forEach(element => {
                 element.parentElement.className = 'ds-c-card';
                 if(!element.disabled) {
                     element.disabled = true;
                     element.className = 'select-button ds-c-button ds-c-button--disabled';
+                    element.textContent = 'Select'
                 }
             });
             
             button.className = 'select-button ds-c-button';
             button.parentElement.className = 'ds-c-card-selected';
             button.disabled = false;
+            button.textContent = 'Selected'
             
             shareSpan = document.getElementById("shareWhoseMedicare");
             shareSpan.textContent = "Share " + (button.parentElement.dataset.name ||'your') + " Medicare information with";
@@ -625,8 +637,14 @@ a {
             patientInput = document.getElementById("patient_index");
             patientInput.value = button.dataset.value;
 
-            if (button.dataset.value == 0) { document.querySelectorAll('.their-text').forEach(element => { element.hidden = true; }); }
-            else { document.querySelectorAll('.your-text').forEach(element => { element.hidden = true; }); }
+            if (button.dataset.value == 0) { 
+                document.querySelectorAll('.their-text').forEach(element => { element.hidden = true; }); 
+                document.querySelectorAll('.your-text').forEach(element => { element.hidden = false; }); 
+            }
+            else { 
+                document.querySelectorAll('.your-text').forEach(element => { element.hidden = true; }); 
+                document.querySelectorAll('.their-text').forEach(element => { element.hidden = false; }); 
+            }
         }, true);
       (function () {
         document.querySelectorAll('.ds-c-accordion__button').forEach(function (btn) {
