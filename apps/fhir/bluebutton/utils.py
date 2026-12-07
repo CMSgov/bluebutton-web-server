@@ -979,7 +979,7 @@ def get_date_of_birth_from_patient_response(patient_data: dict) -> Optional[str]
         patient = patient_entry.get('resource', {})
         patient_birth_date = patient.get('birthDate')
         return patient_birth_date
-    except (IndexError, KeyError):
+    except IndexError:
         return None
 
 

@@ -27,7 +27,9 @@ from apps.fhir.bluebutton.utils import (
     extract_fhir_id_from_patient,
     extract_mbi_from_patient,
     format_patient_name,
+    get_date_of_birth_from_patient_response,
     get_host_url,
+    get_patient_first_and_last_name,
     get_patient_match_response_json,
     is_operation_outcome,
     is_patient_match_found,
@@ -645,3 +647,186 @@ class ExtractFHIRIdTestCase(BaseApiTest):
 def test_determine_eob_search_parameter_to_add(query_param, part_d_eob_only, expected):
     result = determine_eob_search_parameter_to_add(query_param, part_d_eob_only)
     assert result == expected
+
+
+@pytest.mark.parametrize(
+    'patient_response, expected_dob',
+    [
+        (
+            {
+                'resourceType': 'Bundle',
+                'type': 'searchset',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'use': 'usual', 'family': 'Hermann103', 'given': ['Carol737', 'M']}],
+                            'gender': 'female',
+                            'birthDate': '1987-11-16',
+                            'deceasedBoolean': False,
+                        }
+                    }
+                ],
+            },
+            '1987-11-16',
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'Hermann103', 'given': ['Carol737', 'M']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            '1967-01-09',
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [],
+            },
+            None,
+        ),
+        (
+            {},
+            None,
+        ),
+        (
+            {'birthDate': '1950-01-01'},
+            None,
+        ),
+    ],
+)
+def test_get_date_of_birth_from_patient_response(patient_response, expected_dob) -> None:
+    """Test for the get_date_of_birth_from_patient_response utility function. Confirm we retrieve
+    date_of_birth, or return None, depending on a given patient response
+
+    Args:
+        patient_response: A sample patient response, stripped of a lot of attributes, from BFD
+        expected_dob: The expected date of birth value given the patient response
+    """
+    date_of_birth = get_date_of_birth_from_patient_response(patient_response)
+    assert date_of_birth == expected_dob
+
+
+@pytest.mark.parametrize(
+    'patient_response, expected_first_name, expected_last_name',
+    [
+        (
+            {
+                'resourceType': 'Bundle',
+                'type': 'searchset',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'use': 'usual', 'family': 'Hermann', 'given': ['Carol', 'M']}],
+                            'gender': 'female',
+                            'birthDate': '1987-11-16',
+                            'deceasedBoolean': False,
+                        }
+                    }
+                ],
+            },
+            'Carol',
+            'Hermann',
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'Smith', 'given': ['Bob', 'M']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            'Bob',
+            'Smith',
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'Allen', 'given': ['John', 'Jordan', 'Jack']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            'John',
+            'Allen',
+        ),
+        (
+            {},
+            None,
+            None,
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resourceType': 'Patient',
+                        'name': [{'family': 'Allen', 'given': ['John', 'Jordan', 'Jack']}],
+                        'gender': 'female',
+                        'birthDate': '1967-01-09',
+                    }
+                ],
+            },
+            None,
+            None,
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resourceType': 'Patient',
+                        'name': {'family': 'Allen', 'given': ['John', 'Jordan', 'Jack']},
+                        'gender': 'female',
+                        'birthDate': '1967-01-09',
+                    }
+                ],
+            },
+            None,
+            None,
+        ),
+    ],
+)
+def test_get_patient_first_and_last_name(patient_response, expected_first_name, expected_last_name) -> None:
+    """Tests for the utility function get_patient_first_and_last_name. Confirm that we get the expected
+    first and last name valeus from a given BFD response. We want to return the first given name value
+    and the family name value as well. Those values should be in entry[0] -> name[0] -> given[0] for firstname
+    and entry[0] -> name[0] -> family for last name,
+
+    Args:
+        patient_response: A sample patient response, stripped of a lot of attributes, from BFD
+        expected_first_name: The expected first name value given the patient response
+        expected_last_name: The expected last name value given the patient response
+    """
+    first_name, last_name = get_patient_first_and_last_name(patient_response)
+    assert first_name == expected_first_name
+    assert last_name == expected_last_name
