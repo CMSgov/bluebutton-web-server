@@ -1,3 +1,4 @@
+import datetime
 from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import Group, User
@@ -35,6 +36,10 @@ mock_request.session = {'version': 2}
 
 def search_fhir_id_by_identifier_side_effect(search_identifier, request, version) -> str:
     # Would try to retrieve these values via os envvars, but not sure what those look like in the jenkins pipeline
+    request.session['beneficiary_date_of_birth'] = '1960-01-01'
+    request.session['beneficiary_first_name'] = 'Test'
+    request.session['beneficiary_last_name'] = 'User'
+
     if version == Versions.V1:
         return '-20140000008325'
     elif version == Versions.V2:
@@ -117,12 +122,14 @@ class BeneficiaryLoginTest(TestCase):
         bene = create_beneficiary_record_from_slsx_client(
             slsx_client, slsx_client.firstname, slsx_client.lastname, '1960-01-01', fhir_id_v3=args['fhir_id_v3']
         )
-        self.assertTrue(bene.pk > 0)  # asserts that it was saved to the db
-        self.assertEqual(bene.username, args['username'])
-        self.assertEqual(bene.crosswalk.user_hicn_hash, args['user_hicn_hash'])
-        self.assertEqual(bene.crosswalk.user_mbi, args['user_mbi'])
-        self.assertEqual(bene.crosswalk.user_id_type, args['user_id_type'])
-        self.assertEqual(bene.userprofile.user_type, USER_TYPE_BENEFICIARY)
+        bene.crosswalk.refresh_from_db()
+        assert bene.pk > 0.0  # asserts that it was saved to the db
+        assert bene.username == args['username']
+        assert bene.crosswalk.user_hicn_hash == args['user_hicn_hash']
+        assert bene.crosswalk.user_mbi == args['user_mbi']
+        assert bene.crosswalk.user_id_type == args['user_id_type']
+        assert bene.crosswalk.date_of_birth == datetime.date(1960, 1, 1)
+        assert bene.userprofile.user_type == USER_TYPE_BENEFICIARY
 
     def test_create_beneficiary_record_no_mbi(self):
         # Test creating new record with NO user_mbi value
@@ -423,6 +430,9 @@ class BeneficiaryLoginTest(TestCase):
         crosswalk.refresh_from_db()
         self.assertEqual(user.crosswalk.user_mbi, slsx_mbi)
         mock_archive.assert_called_once()
+        assert crosswalk.date_of_birth == datetime.date(1960, 1, 1)
+        assert user.first_name == 'Test'
+        assert user.last_name == 'User'
 
     @patch(
         'apps.mymedicare_cb.models.match_fhir_id',
@@ -453,6 +463,9 @@ class BeneficiaryLoginTest(TestCase):
         crosswalk.refresh_from_db()
         self.assertEqual(user.crosswalk.user_mbi, slsx_mbi)
         mock_archive.assert_called_once()
+        assert crosswalk.date_of_birth == datetime.date(1960, 1, 1)
+        assert user.first_name == 'Test'
+        assert user.last_name == 'User'
 
     @patch(
         'apps.fhir.server.authentication.search_fhir_id_by_identifier',
@@ -474,12 +487,17 @@ class BeneficiaryLoginTest(TestCase):
         crosswalk = Crosswalk.objects.create(
             user=fake_user, fhir_id_v2=fhir_id_v2, user_hicn_hash=user_hicn_hash, user_mbi=user_mbi, user_id_type='M'
         )
-        # Confirm fhir_id_v3 is None before calling the function
+        # Confirm fhir_id_v3 and date_of_birth are None before calling the function
         assert crosswalk.fhir_id_v3 is None
+        assert crosswalk.date_of_birth is None
 
         user, crosswalk_type = get_and_update_from_refresh(user_mbi, username, user_hicn_hash, mock_request)
+        crosswalk.refresh_from_db()
 
         assert user.crosswalk.fhir_id_v3 == '-30250000008325'
+        assert crosswalk.date_of_birth == datetime.date(1960, 1, 1)
+        assert user.first_name == 'Test'
+        assert user.last_name == 'User'
 
     @patch(
         'apps.fhir.server.authentication.search_fhir_id_by_identifier',
