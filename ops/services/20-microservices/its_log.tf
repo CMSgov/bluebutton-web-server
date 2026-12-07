@@ -444,7 +444,8 @@ resource "aws_ecs_service" "its_log" {
   name                   = "${local.app_prefix}-${local.workspace}-its-log-service"
   cluster                = data.aws_ecs_cluster.main.arn
   task_definition        = aws_ecs_task_definition.its_log.arn
-  desired_count          = local.its_log_count
+  # Change back to local.its_log_count once we are ready to activate its-log in sandbox/prod
+  desired_count          = 0
   enable_execute_command = false
   launch_type            = "FARGATE"
   platform_version       = "LATEST"
