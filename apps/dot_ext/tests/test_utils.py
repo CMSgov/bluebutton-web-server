@@ -1,11 +1,13 @@
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from http import HTTPStatus
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from dateutil.relativedelta import relativedelta
 from django.test import RequestFactory, TestCase
 from oauthlib.oauth2.rfc6749.errors import InvalidClientError
 
@@ -452,6 +454,12 @@ def test_validate_symmetric_client_secret(post_data, headers, expected_result):
     assert error_message == expected_result['message']
 
 
+two_months_later = datetime.now(timezone.utc) + relativedelta(months=2)
+formatted_date = two_months_later.strftime('%m-%d-%Y')
+two_months_later_timestamp = float(two_months_later.timestamp())
+date_text = 'Authorization ends ' + formatted_date
+
+
 @pytest.mark.parametrize(
     'user_relationships, expected_result',
     [
@@ -476,7 +484,7 @@ def test_validate_symmetric_client_secret(post_data, headers, expected_result):
             ],
             {'beneFirstName': 'Jane', 'formatted_expires_at': ''},
         ),
-        # single user, no expiry to format
+        # single user, black text
         (
             [
                 {
@@ -496,6 +504,27 @@ def test_validate_symmetric_client_secret(post_data, headers, expected_result):
                 }
             ],
             {'beneFirstName': 'Jane', 'formatted_expires_at': 'Authorization Expired'},
+        ),
+        # single user, expired
+        (
+            [
+                {
+                    'beneFirstName': 'Jane',
+                    'beneLastName': 'Smith',
+                    'createdTime': 1794602487,
+                    'expiresAt': two_months_later_timestamp,
+                    'id': '1404f7a1-c33f-480e-9925-23a34b1f7ce5',
+                    'proxyType': 'caregiver',
+                    'role': 'full',
+                    'roleLevel': 90,
+                    'scopes': ['enrollment'],
+                    'status': 'active',
+                    'updatedTime': 1794602487,
+                    'userFirstName': 'John',
+                    'userLastName': 'Smith',
+                }
+            ],
+            {'beneFirstName': 'Jane', 'formatted_expires_at': date_text},
         ),
     ],
 )
