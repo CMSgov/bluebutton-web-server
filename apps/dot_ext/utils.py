@@ -647,7 +647,6 @@ def tkn_checksum(token: Any) -> str:
 
 
 def format_relationships_data(user_relationships: dict[str, str]) -> dict[str, str]:
-    print(user_relationships)
     """Helper function to add information to a user object that will inform css class changes on the v3 auth page.
 
     Args:
