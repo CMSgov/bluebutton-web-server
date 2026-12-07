@@ -178,6 +178,7 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
                     user.crosswalk.date_of_birth = bfd_beneficiary_date_of_birth
                     user.first_name = bfd_beneficiary_first_name
                     user.last_name = bfd_beneficiary_last_name
+                    # Let the user.crosswalk.save() below execute the crosswalk change
                     user.save()
 
                 # Update crosswalk per changes
