@@ -82,6 +82,7 @@ from apps.dot_ext.signals import beneficiary_authorized_application
 from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
+    format_relationships_data,
     get_api_version_number_from_url,
     get_application_from_data,
     get_application_from_meta,
@@ -221,7 +222,14 @@ class AuthorizationView(DotAuthorizationView):
 
     def get_context_data(self, **kwargs):
         if self.version == Versions.V3:
+            if 'user_relationships' in self.request.session and self.request.session['user_relationships']:
+                self.request.session['user_relationships'] = format_relationships_data(
+                    self.request.session['user_relationships']
+                )
+                kwargs['primaryUser'] = self.request.session['user_relationships'][0]
+                kwargs['relationships'] = self.request.session['user_relationships']
             kwargs['beneficiary_name'] = self.request.beneficiary_name
+
             scopes_from_request = kwargs.get('scopes', [])
             application_scopes = list(
                 ProtectedCapability.objects.filter(Q(application=self.application))
@@ -446,6 +454,15 @@ class AuthorizationView(DotAuthorizationView):
         share_samhsa_log_str = ''
         if self.version == Versions.V3:
             user_approves_sharing_samhsa_data = form.cleaned_data.get('share_samhsa_data')
+            # TODO: Send the data of the selected user to the form
+            """
+            if 'user_relationships' in self.request.session:
+                # -1 because index 0 is the primary user, self.request.user
+                patient_index = form.cleaned_data.get('patient_index') - 1
+                if (patient_index is not None and patient_index != -1):
+                    user_from_page = self.request.session['user_relationships'][form.cleaned_data.get('patient_index')]
+                    #TODO: using this value, find the account of that user
+            """
             if application.part_d_eob_only:
                 user_approves_sharing_samhsa_data = True
             share_samhsa_log_str = 'True' if user_approves_sharing_samhsa_data else 'False'
@@ -617,7 +634,7 @@ class ApprovalView(AuthorizationView):
         if hasattr(self, 'oauth2_data'):
             application = self.oauth2_data.get('application', None)
             if application is not None:
-                approval.application = self.oauth2_data.get('application', None)
+                approval.application = application
                 approval.save()
 
         # Set auth_uuid after super() return
