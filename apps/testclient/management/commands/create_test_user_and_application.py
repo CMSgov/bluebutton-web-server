@@ -13,6 +13,7 @@ from apps.authorization.models import update_grants
 from apps.capabilities.models import ProtectedCapability
 from apps.constants import DEFAULT_SAMPLE_FHIR_ID_V2, TEST_APP_CLIENT_ID, TEST_APP_CLIENT_SECRET, USER_TYPE_BENEFICIARY
 from apps.dot_ext.models import Application
+from apps.dot_ext.utils import tkn_checksum
 from apps.fhir.bluebutton.models import Crosswalk
 from apps.testclient.constants import TEST_APP_POSTMAN_CALLBACK, TESTCLIENT_REDIRECT_URI
 
@@ -75,8 +76,14 @@ def create_application(user):
     app_name = 'TestApp'
     client_id = TEST_APP_CLIENT_ID
     client_secret = TEST_APP_CLIENT_SECRET
+    # Lets the test client's asymmetric auth option validate against this server's local JWKS.
+    jwks_uri = f'{settings.HOSTNAME_URL}/.well-known/jwks.json'
     if Application.objects.filter(name=app_name).exists():
-        return Application.objects.get(name=app_name)
+        existing_app = Application.objects.get(name=app_name)
+        if not existing_app.jwks_uri:
+            existing_app.jwks_uri = jwks_uri
+            existing_app.save()
+        return existing_app
 
     # If the app doesn't exist, create the test app.
 
@@ -93,6 +100,7 @@ def create_application(user):
         data_access_type='THIRTEEN_MONTH',
         client_type='confidential',
         authorization_grant_type='authorization-code',
+        jwks_uri=jwks_uri,
     )
 
     titles = [
@@ -135,8 +143,9 @@ def create_test_token(the_user, the_app):
 
     # We have to have a tokent with token='sample-token-string', because we
     # rely on it existing for unit tests. Which are actually integration tests.
-    if AccessToken.objects.filter(token='sample-token-string').exists():
-        t = AccessToken.objects.get(token='sample-token-string')
+    checksum = tkn_checksum('sample-token-string')
+    if AccessToken.objects.filter(token_checksum=checksum).exists():
+        t = AccessToken.objects.get(token_checksum=checksum)
         t.expires = expires
         t.save()
     else:

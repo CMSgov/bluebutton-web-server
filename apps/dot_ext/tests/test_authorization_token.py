@@ -36,6 +36,7 @@ from apps.dot_ext.models import AccessTokenExtension, Application
 from apps.dot_ext.utils import (
     get_application_from_data,
     get_application_from_meta,
+    tkn_checksum,
     validate_app_is_active,
 )
 from apps.dot_ext.views import TokenView
@@ -399,7 +400,7 @@ class TestTokenResponseFields(BaseApiTest):
     ):
         """Verify that a client_credentials token response includes "patient" and "refresh_token", and that the refresh_token can be used to refresh the access token."""
 
-        with self.assertLogs('hhs_server.apps.dot_ext.views.authorization', level='INFO') as auth_logs:
+        with self.assertLogs('hhs_server.apps.dot_ext.utils', level='INFO') as auth_logs:
             with self.assertLogs('audit.hhs_oauth_server.request_logging', level='INFO') as request_logs:
                 # Mocking the matched user
                 mock_create_user.return_value = self.user
@@ -457,7 +458,7 @@ class TestTokenResponseFields(BaseApiTest):
                 # BB2-4965: Even though patient/AuditEvent.rs was not in the requested scopes, it was automatically added
                 # to the token scope as all client_credentials auth flows should result in a token with patient/AuditEvent.rs
                 # on it
-                access_token = get_access_token_model().objects.get(token=data['access_token'])
+                access_token = get_access_token_model().objects.get(token_checksum=tkn_checksum(data['access_token']))
                 assert AUDIT_EVENT_SCOPE in access_token.scope
 
                 refresh_request_data = {
@@ -486,10 +487,10 @@ class TestTokenResponseFields(BaseApiTest):
                 self.assertIn('refresh_token', data)
 
                 # Ensure that specific logs are output as a result of a client_credentials call
-                assert '"patient_match_found": true' in auth_logs.output[1]
+                assert '"patient_match_found": true' in auth_logs.output[0]
                 assert '"req_grant_type": "client_credentials"' in request_logs.output[0]
                 assert '"req_app_name": "CC App"' in request_logs.output[0]
-                assert f'"csp": "{IDME_LOWER_ISS}"' in auth_logs.output[1]
+                assert f'"csp": "{IDME_LOWER_ISS}"' in auth_logs.output[0]
 
     @patch.dict(os.environ, {'TARGET_ENV': 'local'})
     @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator.authenticate_and_validate_token')
@@ -502,7 +503,7 @@ class TestTokenResponseFields(BaseApiTest):
     ):
         """Verify that a client_credentials token response is a 401 because a patient match wasn't found."""
 
-        with self.assertLogs('hhs_server.apps.dot_ext.views.authorization', level='INFO') as auth_logs:
+        with self.assertLogs('hhs_server.apps.dot_ext.utils', level='WARNING') as auth_logs:
             with self.assertLogs('audit.hhs_oauth_server.request_logging', level='INFO') as request_logs:
                 # Mock patient match result not returning a patient resource
                 # This covers the case when there are no matches or multiple matches,
@@ -535,10 +536,10 @@ class TestTokenResponseFields(BaseApiTest):
                 assert response.json()['message'] == PATIENT_DATA_CANNOT_BE_FOUND
 
                 # Ensure that specific logs are output as a result of a client_credentials call
-                assert '"patient_match_found": false' in auth_logs.output[1]
+                assert '"patient_match_found": false' in auth_logs.output[0]
                 assert '"req_grant_type": "client_credentials"' in request_logs.output[0]
                 assert '"req_app_name": "CC App"' in request_logs.output[0]
-                assert f'"csp": "{IDME_LOWER_ISS}"' in auth_logs.output[1]
+                assert f'"csp": "{IDME_LOWER_ISS}"' in auth_logs.output[0]
 
 
 @pytest.mark.integration
