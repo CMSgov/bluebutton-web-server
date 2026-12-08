@@ -1,7 +1,7 @@
 boto3 == 1.42.12
 ddtrace == 4.15.6 # used to collect traces for Datadog
 dj-database-url == 2.0.0
-django == 6.0.8
+django == 6.0.10
 django-axes == 8.3.1
 django-bootstrap5 == 25.3 # used in our templates
 django-cors-headers == 4.0.0 # used in our settings
@@ -15,7 +15,7 @@ django-waffle == 3.0.0
 djangorestframework == 3.18.2
 djangorestframework-csv == 3.0.0
 fhir.resources == 8.2.0
-gunicorn == 25.0.3 # used to run the app
+gunicorn == 27.0.1 # used to run the app
 oauthlib == 4.0.0
 psycopg2-binary == 2.9.11 # required by django postgres backend
 pyjwt == 2.15.0
