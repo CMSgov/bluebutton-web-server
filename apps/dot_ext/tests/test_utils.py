@@ -1,19 +1,33 @@
+import json
+import logging
 import os
+from http import HTTPStatus
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from oauthlib.oauth2.rfc6749.errors import InvalidClientError
 
-from apps.dot_ext.constants import CLEAR_HIGHER_ISS, IDME_HIGHER_ISS, IDME_LOWER_ISS, SUPPORTED_VERSION_TEST_CASES
+from apps.constants import TEST_APP_CLIENT_ID, TEST_APP_CLIENT_SECRET
+from apps.dot_ext.constants import (
+    CLEAR_HIGHER_ISS,
+    CLEAR_LOWER_ISS,
+    IDME_HIGHER_ISS,
+    IDME_LOWER_ISS,
+    SUPPORTED_VERSION_TEST_CASES,
+)
 from apps.dot_ext.utils import (
     build_jwks_urls,
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
+    create_authorization_header,
     get_api_version_number_from_url,
+    log_jwt_auth,
     remove_application_user_pair_tokens_data_access,
     validate_client_id,
     validate_latin_extended_string,
+    validate_symmetric_client_secret,
 )
 from apps.versions import VersionNotMatched
 
@@ -241,8 +255,197 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
     """
     settings.TARGET_ENV = 'test'
     expected = {
-        CLEAR_HIGHER_ISS: settings.CLEAR_HIGHER_JWKS_URL,  # Clear does not yet differentiate between envs
+        CLEAR_LOWER_ISS: settings.CLEAR_LOWER_JWKS_URL,
         IDME_LOWER_ISS: settings.IDME_LOWER_JWKS_URL,
     }
     result = build_jwks_urls()
     assert result == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'kwargs, expected_level, expected_payload',
+    [
+        # Test auth_status success with some input params and the rest default vals
+        # Uses authorization_code for grant_type to represent asymmetric auth
+        # Should produce a logging level of info
+        (
+            {
+                'request': SimpleNamespace(path='/v3/o/token'),
+                'status_code': HTTPStatus.OK,
+                'app': SimpleNamespace(id=42, name='test', client_id='client-id'),
+                'grant_type': 'authorization_code',
+                'auth_status': 'OK',
+            },
+            'INFO',
+            {
+                'auth_status': 'OK',
+                'grant_type': 'authorization_code',
+                'app_id': 42,
+                'app_name': 'test',
+                'app_client_id': 'client-id',
+                'path': '/v3/o/token',
+                'type': 'request_response_middleware',
+                'status_code': HTTPStatus.OK,
+            },
+        ),
+        # Test auth_status failure case with some input params and the rest default.
+        # Uses authorization_code for grant_type to represent asymmetric auth
+        # Should produce a logging level of warning
+        (
+            {
+                'request': SimpleNamespace(path='/v3/o/token'),
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'app': SimpleNamespace(id=42, name='test', client_id='client-id'),
+                'grant_type': 'authorization_code',
+                'auth_status': 'FAIL',
+            },
+            'WARNING',
+            {
+                'auth_status': 'FAIL',
+                'grant_type': 'authorization_code',
+                'app_id': 42,
+                'app_name': 'test',
+                'app_client_id': 'client-id',
+                'path': '/v3/o/token',
+                'type': 'request_response_middleware',
+                'status_code': HTTPStatus.BAD_REQUEST,
+            },
+        ),
+        # Test auth_status success with passing in all input params and no defaults, and use client_credentials to represent CAN flow
+        # Should prduce a logging level of info
+        # Also pass in a patient match found of True
+        (
+            {
+                'request': SimpleNamespace(path='/v3/o/token'),
+                'status_code': HTTPStatus.OK,
+                'app': SimpleNamespace(id=42, name='test', client_id='client-id'),
+                'grant_type': 'client_credentials',
+                'auth_status': 'OK',
+                'error_message': 'Malformed JWT',
+                'log_type': 'request_response_middleware',
+                'csp': 'CLEAR',
+                'patient_match_found': True,
+                'patient': '123456',
+            },
+            'INFO',
+            {
+                'auth_status': 'OK',
+                'grant_type': 'client_credentials',
+                'app_id': 42,
+                'app_name': 'test',
+                'app_client_id': 'client-id',
+                'patient_match_found': True,
+                'error_message': 'Malformed JWT',
+                'csp': 'CLEAR',
+                'patient': '123456',
+                'path': '/v3/o/token',
+                'type': 'request_response_middleware',
+                'status_code': HTTPStatus.OK,
+            },
+        ),
+        # Test auth_status failure with passing in all input params and no defaults, and use client_credentials to represent CAN flow
+        # Should prduce a logging level of warning
+        # Also pass in a false patient match found
+        (
+            {
+                'request': SimpleNamespace(path='/v3/o/token'),
+                'status_code': HTTPStatus.UNAUTHORIZED,
+                'app': SimpleNamespace(id=42, name='test', client_id='client-id'),
+                'grant_type': 'client_credentials',
+                'auth_status': 'FAIL',
+                'error_message': 'Malformed JWT',
+                'log_type': 'request_response_middleware',
+                'csp': 'CLEAR',
+                'patient_match_found': False,
+                'patient': '123456',
+            },
+            'WARNING',
+            {
+                'auth_status': 'FAIL',
+                'grant_type': 'client_credentials',
+                'app_id': 42,
+                'app_name': 'test',
+                'app_client_id': 'client-id',
+                'patient_match_found': False,
+                'error_message': 'Malformed JWT',
+                'csp': 'CLEAR',
+                'patient': '123456',
+                'path': '/v3/o/token',
+                'type': 'request_response_middleware',
+                'status_code': HTTPStatus.UNAUTHORIZED,
+            },
+        ),
+    ],
+)
+def test_log_jwt_auth(caplog, kwargs, expected_level, expected_payload):
+    with caplog.at_level(logging.INFO, logger='hhs_server.apps.dot_ext.utils'):
+        log_jwt_auth(**kwargs)
+
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    assert record.levelname == expected_level
+    json_loaded = json.loads(record.getMessage())
+    for key, val in expected_payload.items():
+        assert json_loaded[key] == val
+    assert 'request_uuid' in json_loaded
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'post_data, headers, expected_result',
+    [
+        # Valid client secret in post body ensures client_secret is not empty and passes validation
+        ({'client_secret': 'valid_secret_123'}, {}, {'passed': True, 'message': ''}),
+        # Valid client secret in header ensures client secret is not empty and passes validation
+        (
+            {},
+            {
+                'HTTP_AUTHORIZATION': create_authorization_header(TEST_APP_CLIENT_ID, TEST_APP_CLIENT_SECRET),
+            },
+            {'passed': True, 'message': ''},
+        ),
+        # Empty client secret being passed in to the post body fails validation
+        ({'client_secret': ''}, {}, {'passed': False, 'message': 'The client secret is empty or missing.'}),
+        # Client secret with spaces being passed in fails validation
+        ({'client_secret': '    '}, {}, {'passed': False, 'message': 'The client secret is empty or missing.'}),
+        # Empty client secret being passed into the header and fails validation
+        (
+            {},
+            {
+                'HTTP_AUTHORIZATION': create_authorization_header(TEST_APP_CLIENT_ID, ''),
+            },
+            {'passed': False, 'message': 'The client secret is empty or missing.'},
+        ),
+        # No client secret in header or body fails validation
+        ({}, {}, {'passed': False, 'message': 'The client secret is empty or missing.'}),
+        # Mismatched client secrets between post body and header fails validation
+        (
+            {'client_secret': TEST_APP_CLIENT_SECRET},
+            {
+                'HTTP_AUTHORIZATION': create_authorization_header(TEST_APP_CLIENT_ID, 'invalid-secret'),
+            },
+            {'passed': False, 'message': 'The client secret in Authorization header and POST body do not match.'},
+        ),
+        # Matching client secrets between post body and header passes validation
+        (
+            {'client_secret': TEST_APP_CLIENT_SECRET},
+            {
+                'HTTP_AUTHORIZATION': create_authorization_header(TEST_APP_CLIENT_ID, TEST_APP_CLIENT_SECRET),
+            },
+            {'passed': True, 'message': ''},
+        ),
+    ],
+)
+def test_validate_symmetric_client_secret(post_data, headers, expected_result):
+    """
+    Test successful and unsuccessful outcomes of validate_symmetric_client_secret
+    """
+    factory = RequestFactory()
+
+    request = factory.post('/token', data=post_data, **headers)
+
+    passed_validation, error_message = validate_symmetric_client_secret(request)
+
+    assert passed_validation is expected_result['passed']
+    assert error_message == expected_result['message']
