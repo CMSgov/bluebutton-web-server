@@ -16,7 +16,7 @@ from oauth2_provider.models import AccessToken
 from pytz import timezone
 
 import apps.logging.request_logger as bb2logging
-from apps.constants import HHS_SERVER_LOGNAME_FMT, OPERATION_OUTCOME
+from apps.constants import CLIENT_CREDENTIALS, HHS_SERVER_LOGNAME_FMT, OPERATION_OUTCOME
 from apps.dot_ext.utils import get_api_version_number_from_url, tkn_checksum
 from apps.fhir.bluebutton.models import Crosswalk, Fhir_Response
 from apps.fhir.constants import (
@@ -838,30 +838,30 @@ def format_patient_name(patient_data: dict) -> str:
         return 'Unknown'
 
 
-def is_patient_match_found(response_json: Dict[str, Any]) -> tuple[bool, dict | None]:
+def get_matching_patients(response_json: Dict[str, Any], grant_type: str) -> list[Patient]:
     """
-    This is a utility function to check if a patient match is found. If a patient match is found,
-    a boolean value of True will be returned. If no patient match is found, a boolean value of False will be returned.
+    This is a utility function to retrieve matching patients from a FHIR Bundle response.
 
     Args:
         response_json: The response from BFD as a json/dict object, should include an organization and a patient resource
+        grant_type: The grant type used for the request (e.g., 'client_credentials', 'token_exchange')
 
     Returns:
-        bool: True and the patient resource if a patient match is found, False and None otherwise
+        list[Patient]: A list of patient resources (empty if no match is found,
+        or if multiple matches are found for client credentials grant).
     """
-    bundle = Bundle.parse_obj(response_json)
+    bundle = Bundle.model_validate(response_json)
 
-    patient_count = 0
-    patient = None
+    patients = []
     for entry in bundle.entry or []:
         if isinstance(entry.resource, Patient):
-            patient_count += 1
-            patient = entry.resource
+            patients.append(entry.resource)
 
-    if patient_count == 1:
-        return True, patient
-    else:
-        return False, None
+    # If using client credentials grant, there should be at most one matching patient
+    if grant_type == CLIENT_CREDENTIALS and len(patients) > 1:
+        return []
+
+    return patients
 
 
 def get_patient_match_response_json(url: str, json: str, headers: Dict[str, str], method: str) -> Dict[str, Any]:

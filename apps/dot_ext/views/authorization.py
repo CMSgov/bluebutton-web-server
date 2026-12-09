@@ -106,8 +106,8 @@ from apps.fhir.bluebutton.utils import (
     extract_fhir_id_from_patient,
     extract_mbi_from_patient,
     get_ip_from_request,
+    get_matching_patients,
     get_patient_match_response_json,
-    is_patient_match_found,
 )
 from apps.fhir.constants import IDI_MATCH_ENDPOINT
 from apps.fhir.server.settings import fhir_settings
@@ -879,9 +879,11 @@ class TokenView(DotTokenView):
                         headers=headers,
                         method='POST',
                     )
-                    patient_match_found, patient = is_patient_match_found(patient_bundle)
-
-                    if patient_match_found and patient:
+                    matched_patients = get_matching_patients(patient_bundle, grant_type)
+                    if matched_patients:
+                        # Take the first patient from the list of matching patients. Note
+                        # that there should only be one matching patient for client_credentials
+                        patient = matched_patients[0]
                         mbi = extract_mbi_from_patient(patient)
                         fhir_id = extract_fhir_id_from_patient(patient)
                         user = self._create_or_retrieve_user(mbi, fhir_id, request)
@@ -894,7 +896,7 @@ class TokenView(DotTokenView):
                             status_code=HTTPStatus.OK,
                             grant_type=grant_type,
                             csp=csp_issuer,
-                            patient_match_found=patient_match_found,
+                            patient_match_found=True,
                             patient=fhir_id,
                         )
 
@@ -909,7 +911,7 @@ class TokenView(DotTokenView):
                             status_code=HTTPStatus.UNAUTHORIZED,
                             grant_type=grant_type,
                             csp=csp_issuer,
-                            patient_match_found=patient_match_found,
+                            patient_match_found=False,
                             patient=None,
                             error_message=PATIENT_DATA_CANNOT_BE_FOUND,
                         )
