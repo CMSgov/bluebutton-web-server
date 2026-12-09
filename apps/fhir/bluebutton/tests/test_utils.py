@@ -16,7 +16,7 @@ from voluptuous import (
 )
 
 from apps.accounts.models import UserProfile
-from apps.constants import OPERATION_OUTCOME, SAMPLE_CAN_USER_FHIR_ID_V3, USER_TYPE_DEV
+from apps.constants import CLIENT_CREDENTIALS, OPERATION_OUTCOME, SAMPLE_CAN_USER_FHIR_ID_V3, USER_TYPE_DEV
 from apps.fhir.bluebutton.models import Crosswalk
 from apps.fhir.bluebutton.utils import (
     FhirServerAuth,
@@ -28,9 +28,9 @@ from apps.fhir.bluebutton.utils import (
     extract_mbi_from_patient,
     format_patient_name,
     get_host_url,
+    get_matching_patients,
     get_patient_match_response_json,
     is_operation_outcome,
-    is_patient_match_found,
     mask_with_this_url,
     notNone,
     prepend_q,
@@ -539,45 +539,11 @@ def test_invalid_url_rejected(mock_auth, url, target_env):
             get_patient_match_response_json(url=url, json={}, headers={}, method='POST')
 
 
-class PatientMatchTestCase(BaseApiTest):
-    """
-    Test cases for patient match calls to BFD in the patient match flow in the authorization process
-    """
-
-    def test_is_patient_match_found_successful(self):
-        """
-        Test handling of different patient match response scenarios from BFD in the
-        patient match flow in the authorization process
-        """
-        # Simulate a patient match found scenario by creating a sample response from BFD that contains an
-        # 'entry' list with more than 1 entry and the second entry being a patient resource
-        with open('apps/fhir/bluebutton/tests/sample_responses/patient_match_all_response.json') as f:
-            patient_bundle = json.load(f)
-
-        bundle = Bundle.parse_obj(patient_bundle)
-        expected_patient = bundle.entry[1].resource
-
-        patient_match_found, patient = is_patient_match_found(patient_bundle)
-
-        assert patient_match_found is True
-        assert patient == expected_patient
-
-    def test_is_patient_match_found_unsuccessful(self):
-        # Simulate a no patient match found scenario by creating a sample response from BFD that contains an
-        # 'entry' list with only 1 entry and no patient resources in the response
-        with open('apps/fhir/bluebutton/tests/sample_responses/no_patient_match_response.json') as f:
-            patient_bundle = json.load(f)
-
-        patient_match_found, patient = is_patient_match_found(patient_bundle)
-        assert patient_match_found is False
-        assert patient is None
-
-
 class ExtractMBITestCase(BaseApiTest):
     """
     Test cases for extract_mbi function that is used to extract the mbi from the patient bundle returned
     from BFD in the patient match flow in the authorization process. Should only need to test a successful
-    case since is_patient_match_found should be used to determine if a patient match was found and thus
+    case since get_matching_patients should be used to determine if a patient match was found and thus
     whether it's appropriate to call extract_mbi.
     """
 
@@ -585,10 +551,10 @@ class ExtractMBITestCase(BaseApiTest):
         """
         Test successfully extracting the mbi from the patient bundle
         """
-        with open('apps/fhir/bluebutton/tests/sample_responses/patient_match_all_response.json') as f:
+        with open('apps/fhir/bluebutton/tests/sample_responses/one_patient_match_found_response.json') as f:
             patient_bundle = json.load(f)
 
-        bundle = Bundle.parse_obj(patient_bundle)
+        bundle = Bundle.model_validate(patient_bundle)
         patient = bundle.entry[1].resource
         result = extract_mbi_from_patient(patient)
         assert result == '1S00E00AG54'
@@ -613,9 +579,9 @@ class ExtractFHIRIdTestCase(BaseApiTest):
         """
         Test successfully extracting the FHIR ID from the patient bundle
         """
-        with open('apps/fhir/bluebutton/tests/sample_responses/patient_match_all_response.json') as f:
+        with open('apps/fhir/bluebutton/tests/sample_responses/one_patient_match_found_response.json') as f:
             patient_bundle = json.load(f)
-        bundle = Bundle.parse_obj(patient_bundle)
+        bundle = Bundle.model_validate(patient_bundle)
         patient = bundle.entry[1].resource
 
         result = extract_fhir_id_from_patient(patient)
@@ -645,3 +611,37 @@ class ExtractFHIRIdTestCase(BaseApiTest):
 def test_determine_eob_search_parameter_to_add(query_param, part_d_eob_only, expected):
     result = determine_eob_search_parameter_to_add(query_param, part_d_eob_only)
     assert result == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'patient_bundle_file, grant_type, expected_patient_ids',
+    [
+        # Zero patient resources returns empty for any grant type
+        ('no_patient_match_found_response.json', CLIENT_CREDENTIALS, []),
+        ('no_patient_match_found_response.json', 'token-exchange', []),
+        # Single patient match returns patient for any grant type
+        ('one_patient_match_found_response.json', CLIENT_CREDENTIALS, ['-502120048']),
+        ('one_patient_match_found_response.json', 'token-exchange', ['-502120048']),
+        # Multiple patient matches returns empty list for client_credentials
+        ('multiple_patient_matches_found_response.json', CLIENT_CREDENTIALS, []),
+        # Multiple patient matches found returns multiple matches for token-exchange
+        (
+            'multiple_patient_matches_found_response.json',
+            'token-exchange',
+            ['-502120048', '12345'],
+        ),
+    ],
+)
+def test_get_matching_patients(patient_bundle_file, grant_type, expected_patient_ids):
+    """
+    Test handling of different patient match response scenarios from BFD in the
+    get_matching_patients function in the authorization process. Note we are just checking
+    that the returned patient IDs match the expected ones for different scenarios (not the full patient resource).
+    """
+    with open(f'apps/fhir/bluebutton/tests/sample_responses/{patient_bundle_file}') as f:
+        patient_bundle = json.load(f)
+
+    patients = get_matching_patients(patient_bundle, grant_type)
+
+    assert [patient.id for patient in patients] == expected_patient_ids

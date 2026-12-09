@@ -408,7 +408,7 @@ class TestTokenResponseFields(BaseApiTest):
                 mock_authenticate_and_validate_token.return_value = (self.mock_val_auth_jwt_response, IDME_LOWER_ISS)
 
                 # Mock patient match result
-                # is_patient_match_found expects at least 2 entries in successful match
+                # get_matching_patients expects at least 1 patient entry in successful match
                 mock_get_patient.return_value = {
                     'type': 'searchset',
                     'entry': [
