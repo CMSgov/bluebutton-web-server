@@ -69,6 +69,7 @@ class CreateDeveloperAccountTestCase(TestCase):
         response = self.client.post(self.url, form_data, follow=True)
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.redirect_chain[0][0], reverse('login_v2'))
         self.assertContains(response, 'Please check your email')
 
         # verify username is lowercase
