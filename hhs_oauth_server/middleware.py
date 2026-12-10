@@ -32,6 +32,23 @@ class V1EndpointsMiddleware:
         return self.get_response(request)
 
 
+class V2EndpointsMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path_info.startswith('/v2/') and not switch_is_active('enable_v2'):
+            return JsonResponse(
+                {
+                    'status_code': HTTPStatus.GONE,
+                    'message': 'API version v2 is no longer supported.',
+                },
+                status=HTTPStatus.GONE,
+            )
+
+        return self.get_response(request)
+
+
 class SecurityHeadersMiddleware(MiddlewareMixin):
     """Adds Content-Security-Policy-Report-Only header (BB2-233).
 
