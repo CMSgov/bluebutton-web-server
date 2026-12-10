@@ -6,6 +6,7 @@ from apps.test import BaseApiTest
 
 
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestDOTTemplates(BaseApiTest):
     def test_application_list_template_override(self):
         """

@@ -273,6 +273,7 @@ MIDDLEWARE = [
     'apps.dot_ext.throttling.ThrottleMiddleware',
     'waffle.middleware.WaffleMiddleware',
     'hhs_oauth_server.middleware.V1EndpointsMiddleware',
+    'hhs_oauth_server.middleware.V2EndpointsMiddleware',
     'apps.dot_ext.middleware.AuthorizationViewMiddleware',
     # AxesMiddleware should be the last middleware in the MIDDLEWARE list.
     # It only formats user lockout messages and renders Axes lockout responses

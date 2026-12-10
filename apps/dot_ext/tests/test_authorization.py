@@ -44,6 +44,7 @@ RefreshToken = get_refresh_token_model()
 
 
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestAuthorizationView(BaseApiTest):
     def _create_authorization_header(self, client_id, client_secret):
         return 'Basic {0}'.format(
@@ -1957,6 +1958,7 @@ class TestAuthorizationView(BaseApiTest):
     ],
 )
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_failure_on_authorize_non_v3_with_audit_event_scope(
     create_application, scope, auth_url, enable_auditevents_switch_active, expected_message

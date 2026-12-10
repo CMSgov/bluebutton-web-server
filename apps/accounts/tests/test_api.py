@@ -9,6 +9,7 @@ from apps.test import BaseApiTest
 
 
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestUserSelfEndpoint(BaseApiTest):
     """
     Tests for the /user/self/ api endpoint.

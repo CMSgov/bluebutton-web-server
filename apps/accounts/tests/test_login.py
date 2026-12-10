@@ -10,6 +10,7 @@ from apps.accounts.models import UserProfile
 
 
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class LoginTestCase(TestCase):
     """
     Test Non-MFA login and logout

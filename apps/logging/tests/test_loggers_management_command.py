@@ -41,6 +41,7 @@ TEST_DEBUG = False
 
 
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestLoggersGlobalMetricsManagementCommand(BaseApiTest):
     def setUp(self):
         # Setup the RequestFactory

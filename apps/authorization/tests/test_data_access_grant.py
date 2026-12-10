@@ -29,6 +29,7 @@ AccessToken = get_access_token_model()
 
 
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestDataAccessGrant(BaseApiTest):
     @staticmethod
     def _create_authorization_header(client_id, client_secret):

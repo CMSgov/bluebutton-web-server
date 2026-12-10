@@ -14,6 +14,7 @@ client = Client()
 @pytest.mark.integration
 @pytest.mark.parametrize('version', ['2', '3'])
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 @override_switch('v3_endpoints', active=True)
 @override_switch('require-scopes', active=False)
 def test_json_decode_error(basic_user, get_access_token, create_capability, version):

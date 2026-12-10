@@ -543,6 +543,7 @@ class TestTokenResponseFields(BaseApiTest):
 
 
 @pytest.mark.integration
+@override_switch('enable_v2', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_client_credentials_returns_patient_match_not_found_401_integration(
     create_application, create_capability, basic_user

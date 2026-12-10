@@ -36,6 +36,7 @@ def create_patient_capability(group, fhir_prefix, title='My general patient and 
 
 
 @override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestBFDHeaders(BaseApiTest):
     def fetching_data(self, sender, request=None, **kwargs):
         hdr = request.headers.get('includeAddressFields')

@@ -43,6 +43,7 @@ class BlueButtonTestEndpoints(BaseApiTest):
     # This makes sure URLs return 200s.
     @pytest.mark.integration
     @override_switch('enable_v1', active=True)
+    @override_switch('enable_v2', active=True)
     def test_url_status_codes(self):
         with override_switch('v3_endpoints', active=True):
             for test in TESTS:
@@ -54,6 +55,7 @@ class BlueButtonTestEndpoints(BaseApiTest):
     # responses are correctly versioned. Note the handling of v1/v2.
     @pytest.mark.integration
     @override_switch('enable_v1', active=True)
+    @override_switch('enable_v2', active=True)
     @override_switch('v3_endpoints', active=True)
     def test_urls_appropriate(self):
         for test in TESTS:
