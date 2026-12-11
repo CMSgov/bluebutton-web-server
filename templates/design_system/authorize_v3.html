@@ -226,8 +226,8 @@ a {
                                     <button {{user.disable_expired}} class="select-button ds-c-button ds-c-button--solid {{user.disable_button}}" data-value={{forloop.counter}}>{% trans "Select" %}</button>
                                 </div>
                             {% endfor %}
+                            </div>
                         {% endif %}
-                    </div>
                         {% if relationships|length > 3 %}
                             <div style="font-family: Rubik; color: #262626; display: flex; align-items: center;;">
                                 {% for user in relationships|slice:"3:" %}
