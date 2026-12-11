@@ -139,6 +139,12 @@ class Crosswalk(models.Model):
         db_column='user_mbi',
         db_index=True,
     )
+    date_of_birth = models.DateField(
+        verbose_name='Date of Birth',
+        null=True,
+        default=None,
+        blank=True,
+    )
 
     def __str__(self):
         return '%s %s' % (self.user.first_name, self.user.last_name)
@@ -282,6 +288,12 @@ class ArchivedCrosswalk(models.Model):
     )
     date_created = models.DateTimeField()
     archived_at = models.DateTimeField(auto_now_add=True)
+    date_of_birth = models.DateField(
+        verbose_name='Date of Birth',
+        null=True,
+        default=None,
+        blank=True,
+    )
 
     @staticmethod
     def create(crosswalk):
@@ -293,6 +305,7 @@ class ArchivedCrosswalk(models.Model):
             _user_id_hash=crosswalk.user_hicn_hash,
             _user_mbi=crosswalk._user_mbi,
             date_created=crosswalk.date_created,
+            date_of_birth=crosswalk.date_of_birth,
         )
         acw.save()
         return acw

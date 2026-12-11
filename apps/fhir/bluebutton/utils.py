@@ -812,16 +812,12 @@ def format_patient_name(patient_data: dict) -> str:
     Returns:
         A formatted full name string, or 'Unknown' if no name is found.
     """
-    # Support both a raw Patient resource or a Bundle
-    if patient_data.get('resourceType') == 'Bundle':
-        entries = patient_data.get('entry', [])
-        if not entries:
-            return 'Unknown'
-        patient = entries[0].get('resource', {})
-    else:
-        patient = patient_data
 
-    names = patient.get('name', [])
+    patient_data = _extract_entry_from_response(patient_data)
+    if not patient_data:
+        return 'Unknown'
+
+    names = patient_data.get('name', [])
     if not names:
         return 'Unknown'
 
@@ -963,3 +959,73 @@ def determine_eob_search_parameter_to_add(query_param: str, part_d_eob_only: boo
         return 'NCH,DDPS'
 
     return None
+
+
+def get_date_of_birth_from_patient_response(patient_data: dict) -> Optional[str]:
+    """Utility function to extract the date of birth from a patient response from BFD
+
+    Args:
+        patient_data (dict): Patient data response from BFD
+
+    Returns:
+        Optional[str]: The date of birth of the patient
+    """
+    try:
+        patient_data = _extract_entry_from_response(patient_data)
+        if not patient_data:
+            return None
+
+        patient_birth_date = patient_data.get('birthDate')
+        return patient_birth_date
+    except IndexError:
+        return None
+
+
+def get_patient_first_and_last_name(patient_data: dict) -> tuple[Optional[str], Optional[str]]:
+    """
+    Extracts and formats the patient's first and last name values from a FHIR Bundle or Patient resource.
+    Returns the first given name as the first name. Does not currently prefer any name type
+
+    Args:
+        patient_data: A FHIR Bundle dict or a Patient resource dict.
+
+    Returns:
+        A tuple of two optional strings
+    """
+    patient_data = _extract_entry_from_response(patient_data)
+    if not patient_data:
+        return None, None
+
+    names = patient_data.get('name', [])
+    if not names:
+        return None, None
+
+    try:
+        first_name = names[0].get('given', [])
+        last_name = names[0].get('family', '')
+
+        return first_name[0], last_name
+    except IndexError:
+        return None, None
+
+
+def _extract_entry_from_response(response_data: dict) -> dict:
+    """Utility function to extract either first entry from a bundle response from BFD
+    or to just return the response_data if it does not contain a top-level resourceType attribute
+    equal to 'Bundle'
+
+    Args:
+        response_data (dict): A FHIR resource response from BFD
+
+    Returns:
+        dict: Either the 'resource' attribute of the 0-index entry element, the response_data itself, or None
+    """
+    entry = None
+    if response_data and response_data.get('resourceType') == 'Bundle':
+        entries = response_data.get('entry', [])
+        if not entries:
+            return None
+        entry = entries[0].get('resource', {})
+    elif response_data:
+        entry = response_data
+    return entry

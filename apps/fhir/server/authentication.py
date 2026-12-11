@@ -12,6 +12,8 @@ from apps.fhir.bluebutton.utils import (
     FhirServerAuth,
     format_patient_name,
     generate_info_headers,
+    get_date_of_birth_from_patient_response,
+    get_patient_first_and_last_name,
     set_default_header,
 )
 from apps.fhir.constants import FHIR_PATIENT_SEARCH_PARAM_IDENTIFIER_MBI, FHIR_POST_SEARCH_PARAM_IDENTIFIER_HICN_HASH
@@ -109,6 +111,11 @@ def search_fhir_id_by_identifier(search_identifier, request=None, version=Versio
             # so it can be accessed in the AuthorizationView get_context_data method.
             beneficiary_name = format_patient_name(backend_data)
             request.session['beneficiary_name'] = beneficiary_name
+            beneficiary_date_of_birth = get_date_of_birth_from_patient_response(backend_data)
+            beneficiary_first_name, beneficiary_last_name = get_patient_first_and_last_name(backend_data)
+            request.session['beneficiary_date_of_birth'] = beneficiary_date_of_birth
+            request.session['beneficiary_first_name'] = beneficiary_first_name
+            request.session['beneficiary_last_name'] = beneficiary_last_name
 
             # Parse and validate backend_data (bundle of patients) response.
             fhir_id, err_detail = _validate_patient_search_result(backend_data)

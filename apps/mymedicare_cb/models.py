@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -92,6 +94,13 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
     bfd_fhir_id_v2 = versioned_match_fhir_id_results[Versions.V2].fhir_id
     bfd_fhir_id_v3 = versioned_match_fhir_id_results[Versions.V3].fhir_id
 
+    bfd_beneficiary_date_of_birth = request.session.get('beneficiary_date_of_birth')
+    # Convert the DOB to a date object so the comparison to the DB DOB value in
+    # mymedicare_cb/models.py/__get_and_update_user can be performed
+    bfd_beneficiary_date_of_birth = date.fromisoformat(bfd_beneficiary_date_of_birth)
+    bfd_beneficiary_first_name = request.session.get('beneficiary_first_name')
+    bfd_beneficiary_last_name = request.session.get('beneficiary_last_name')
+
     # Because we still get v1 authorize and refresh token calls, we can't assume
     # that the version for the request will be 2 or 3. If the call is not for v2 or v3
     # we default to user_id coming from v2
@@ -135,6 +144,15 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
         ):
             update_fhir_id = True
 
+        update_beneficiary_demographic_data = False
+        if (
+            bfd_beneficiary_date_of_birth is not None
+            and user.crosswalk.date_of_birth != bfd_beneficiary_date_of_birth
+            or (bfd_beneficiary_first_name is not None and user.first_name != bfd_beneficiary_first_name)
+            or (bfd_beneficiary_last_name is not None and user.last_name != bfd_beneficiary_last_name)
+        ):
+            update_beneficiary_demographic_data = True
+
         # Update Crosswalk if the user_mbi is null, but we have an mbi value from SLSx or
         # if the saved user_mbi value is different than what SLSx has
         if (
@@ -143,6 +161,7 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
             or user.crosswalk.user_id_type != version_user_id_type
             or hicn_updated
             or update_fhir_id
+            or update_beneficiary_demographic_data
         ):
             # Log crosswalk before state
             log_dict.update(
@@ -163,6 +182,14 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
                 if update_fhir_id:
                     user.crosswalk.fhir_id_v2 = bfd_fhir_id_v2
                     user.crosswalk.fhir_id_v3 = bfd_fhir_id_v3
+
+                if update_beneficiary_demographic_data:
+                    user.crosswalk.date_of_birth = bfd_beneficiary_date_of_birth
+                    user.first_name = bfd_beneficiary_first_name
+                    user.last_name = bfd_beneficiary_last_name
+                    # Let the user.crosswalk.save() below execute the crosswalk change
+                    user.save()
+
                 # Update crosswalk per changes
                 # Only update user_id_type if we have a valid hash_lookup_type from FHIR match
                 user.crosswalk.user_id_type = version_user_id_type
@@ -218,6 +245,9 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
 
         user = create_beneficiary_record_from_slsx_client(
             slsx_client,
+            bfd_beneficiary_first_name,
+            bfd_beneficiary_last_name,
+            bfd_beneficiary_date_of_birth,
             fhir_id_v2=bfd_fhir_id_v2,
             fhir_id_v3=bfd_fhir_id_v3,
             user_id_type=version_user_id_type,
@@ -278,15 +308,29 @@ def _match_fhir_id_error_should_be_checked(
 
 
 def create_beneficiary_record_from_slsx_client(
-    slsx_client: OAuth2ConfigSLSx, fhir_id_v2=None, fhir_id_v3=None, user_id_type='H', request=None
+    slsx_client: OAuth2ConfigSLSx,
+    beneficiary_first_name: str,
+    beneficiary_last_name: str,
+    bfd_beneficiary_date_of_birth: str,
+    fhir_id_v2=None,
+    fhir_id_v3=None,
+    user_id_type='H',
+    request=None,
 ) -> User:
+    if beneficiary_first_name is None or beneficiary_first_name == '':
+        beneficiary_first_name = slsx_client.firstname
+
+    if beneficiary_last_name is None or beneficiary_last_name == '':
+        beneficiary_last_name = slsx_client.lastname
+
     return create_beneficiary_record(
         slsx_client.user_id,
         slsx_client.mbi,
         slsx_client.hicn_hash,
-        slsx_client.firstname,
-        slsx_client.lastname,
+        beneficiary_first_name,
+        beneficiary_last_name,
         slsx_client.email,
+        bfd_beneficiary_date_of_birth,
         fhir_id_v2,
         fhir_id_v3,
         user_id_type,
@@ -302,6 +346,7 @@ def create_beneficiary_record(
     firstname='',
     lastname='',
     email='',
+    date_of_birth='',
     fhir_id_v2=None,
     fhir_id_v3=None,
     user_id_type='H',
@@ -389,6 +434,7 @@ def create_beneficiary_record(
             fhir_id_v2=fhir_id_v2,
             fhir_id_v3=fhir_id_v3,
             user_id_type=user_id_type,
+            date_of_birth=date_of_birth,
         )
 
         # Extra user information

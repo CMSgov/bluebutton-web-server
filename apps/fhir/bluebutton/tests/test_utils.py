@@ -20,6 +20,7 @@ from apps.constants import OPERATION_OUTCOME, SAMPLE_CAN_USER_FHIR_ID_V3, USER_T
 from apps.fhir.bluebutton.models import Crosswalk
 from apps.fhir.bluebutton.utils import (
     FhirServerAuth,
+    _extract_entry_from_response,
     build_oauth_resource,
     crosswalk_patient_id,
     determine_eob_search_parameter_to_add,
@@ -27,7 +28,9 @@ from apps.fhir.bluebutton.utils import (
     extract_fhir_id_from_patient,
     extract_mbi_from_patient,
     format_patient_name,
+    get_date_of_birth_from_patient_response,
     get_host_url,
+    get_patient_first_and_last_name,
     get_patient_match_response_json,
     is_operation_outcome,
     is_patient_match_found,
@@ -645,3 +648,289 @@ class ExtractFHIRIdTestCase(BaseApiTest):
 def test_determine_eob_search_parameter_to_add(query_param, part_d_eob_only, expected):
     result = determine_eob_search_parameter_to_add(query_param, part_d_eob_only)
     assert result == expected
+
+
+@pytest.mark.parametrize(
+    'patient_response, expected_dob',
+    [
+        (
+            {
+                'resourceType': 'Bundle',
+                'type': 'searchset',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'use': 'usual', 'family': 'Hermann103', 'given': ['Carol737', 'M']}],
+                            'gender': 'female',
+                            'birthDate': '1987-11-16',
+                            'deceasedBoolean': False,
+                        }
+                    }
+                ],
+            },
+            '1987-11-16',
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'Hermann103', 'given': ['Carol737', 'M']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            '1967-01-09',
+        ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [],
+            },
+            None,
+        ),
+        (
+            {},
+            None,
+        ),
+        (
+            {'birthDate': '1950-01-01'},
+            '1950-01-01',
+        ),
+    ],
+)
+def test_get_date_of_birth_from_patient_response(patient_response, expected_dob) -> None:
+    """Test for the get_date_of_birth_from_patient_response utility function. Confirm we retrieve
+    date_of_birth, or return None, depending on a given patient response
+
+    Args:
+        patient_response: A sample patient response, stripped of a lot of attributes, from BFD
+        expected_dob: The expected date of birth value given the patient response
+    """
+    date_of_birth = get_date_of_birth_from_patient_response(patient_response)
+    assert date_of_birth == expected_dob
+
+
+@pytest.mark.parametrize(
+    'patient_response, expected_first_name, expected_last_name',
+    [
+        # Confirm we can retrieve the name from a Bundle
+        (
+            {
+                'resourceType': 'Bundle',
+                'type': 'searchset',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'use': 'usual', 'family': 'Hermann', 'given': ['Carol', 'M']}],
+                            'gender': 'female',
+                            'birthDate': '1987-11-16',
+                            'deceasedBoolean': False,
+                        }
+                    }
+                ],
+            },
+            'Carol',
+            'Hermann',
+        ),
+        # Confirm we retrieve the name correctly when there is a space in the family attribute
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'van Beethoven', 'given': ['Ludwig', 'Jordan']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            'Ludwig',
+            'van Beethoven',
+        ),
+        # Confirm we retrieve the name correctly when there are multiple spaces in the family attribute
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'van der Berg', 'given': ['Ludwig', 'Jordan']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            'Ludwig',
+            'van der Berg',
+        ),
+        # Confirm we retrieve the name correctly when there is a special character in the given and family names
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'Carreño Quiñones', 'given': ['John']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            'John',
+            'Carreño Quiñones',
+        ),
+        # Confirm we can retrieve the name from a Patient resource
+        (
+            {
+                'resourceType': 'Patient',
+                'name': [{'use': 'usual', 'family': 'Hermann', 'given': ['Carol', 'M']}],
+                'gender': 'female',
+                'birthDate': '1987-11-16',
+                'deceasedBoolean': False,
+            },
+            'Carol',
+            'Hermann',
+        ),
+        # Confirm we can retrieve the name from a Patient resource with multiple spaces in the
+        # family name and a special character
+        (
+            {
+                'resourceType': 'Patient',
+                'name': [{'use': 'usual', 'family': 'vañ der Berg', 'given': ['Carol', 'M']}],
+                'gender': 'female',
+                'birthDate': '1987-11-16',
+                'deceasedBoolean': False,
+            },
+            'Carol',
+            'vañ der Berg',
+        ),
+        # Confirm we can return None for first and last name if there is no resource attribute within the entry
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resourceType': 'Patient',
+                        'name': {'family': 'Allen', 'given': ['John', 'Jordan', 'Jack']},
+                        'gender': 'female',
+                        'birthDate': '1967-01-09',
+                    }
+                ],
+            },
+            None,
+            None,
+        ),
+        # Confirm we can return None for first and last name if it is a blank dict
+        (
+            {},
+            None,
+            None,
+        ),
+        # Confirm we can return None for first and last name if it is a blank dict
+        (
+            None,
+            None,
+            None,
+        ),
+    ],
+)
+def test_get_patient_first_and_last_name(patient_response, expected_first_name, expected_last_name) -> None:
+    """Tests for the utility function get_patient_first_and_last_name. Confirm that we get the expected
+    first and last name valeus from a given BFD response. We want to return the first given name value
+    and the family name value as well. Those values should be in entry[0] -> name[0] -> given[0] for firstname
+    and entry[0] -> name[0] -> family for last name,
+
+    Args:
+        patient_response: A sample patient response, stripped of a lot of attributes, from BFD
+        expected_first_name: The expected first name value given the patient response
+        expected_last_name: The expected last name value given the patient response
+    """
+    first_name, last_name = get_patient_first_and_last_name(patient_response)
+    assert first_name == expected_first_name
+    assert last_name == expected_last_name
+
+
+@pytest.mark.parametrize(
+    'response_data, expected_result',
+    [
+        # Return the resource attribute of the 0-index element of the entry attribute if it is a bundle
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Patient',
+                            'name': [{'family': 'van Beethoven', 'given': ['Ludwig', 'Jordan']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            {
+                'resourceType': 'Patient',
+                'name': [{'family': 'van Beethoven', 'given': ['Ludwig', 'Jordan']}],
+                'gender': 'female',
+                'birthDate': '1967-01-09',
+            },
+        ),
+        # Return the response_data exactly if the response_data is not a bundle and is a dictionary
+        (
+            {
+                'resourceType': 'Patient',
+                'name': [{'family': 'van Beethoven', 'given': ['Ludwig', 'Jordan']}],
+                'gender': 'female',
+                'birthDate': '1967-01-09',
+            },
+            {
+                'resourceType': 'Patient',
+                'name': [{'family': 'van Beethoven', 'given': ['Ludwig', 'Jordan']}],
+                'gender': 'female',
+                'birthDate': '1967-01-09',
+            },
+        ),
+        # Return None if response_data is a blank dict
+        (
+            {},
+            None,
+        ),
+        # Return None if response_data is None
+        (
+            None,
+            None,
+        ),
+    ],
+)
+def test_extract_entry_from_response(response_data, expected_result) -> None:
+    """_summary_
+
+    Args:
+        response_data (_type_): _description_
+        expected_result (_type_): _description_
+    """
+    result = _extract_entry_from_response(response_data)
+    assert result == expected_result
