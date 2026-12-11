@@ -3,11 +3,14 @@ from django.http import HttpRequest
 from django.test import TestCase
 from django.test.client import Client
 from django.urls import reverse
+from waffle.testutils import override_switch
 
 from apps.accounts.models import UserProfile
 from apps.constants import USER_TYPE_DEV
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class CheckCaseInsensitiveUsernameTestCase(TestCase):
     """
     Test  username is always forces to lowercase.

@@ -47,6 +47,8 @@ from apps.versions import Versions
 from hhs_oauth_server.settings.base import MOCK_FHIR_ENDPOINT_HOSTNAME, MOCK_FHIR_V3_ENDPOINT_HOSTNAME
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class MyMedicareSLSxBlueButtonClientApiUserInfoTest(BaseApiTest):
     """
     Tests for the MyMedicare login and SLSx Callback

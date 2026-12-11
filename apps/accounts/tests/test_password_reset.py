@@ -8,6 +8,8 @@ from apps.accounts.models import UserProfile
 from apps.constants import USER_TYPE_DEV
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class PasswordResetTestCase(TestCase):
     """
     Test Password Reset FunctionalityDeveloper Account Can Create Applications

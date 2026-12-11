@@ -5,6 +5,7 @@ from random import randint
 from unittest import mock
 
 from dateutil.relativedelta import relativedelta
+from waffle.testutils import override_switch
 
 from apps.authorization.models import (
     DataAccessGrant,
@@ -20,6 +21,8 @@ class StubDate(datetime):
 # These tests cover `validate_app_is_active` in `utils.py`
 # In particular, they cover whether or not we get the right error
 # codes back for a given call/situation.
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestDataAccessPermissions(BaseApiTest):
     # In this test, we should get back a `HTTPStatus.UNAUTHORIZED` when we try
     # and refresh the token on a ONE_TIME application.

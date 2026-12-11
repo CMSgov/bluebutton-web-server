@@ -19,6 +19,8 @@ class StubDate(datetime):
     pass
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class ResetPasswordWhileAuthenticatedTestCase(TestCase):
     """
     Test Changing the password reset questions

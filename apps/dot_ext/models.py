@@ -266,7 +266,7 @@ class Application(AbstractApplication):
         return any(gt in grant_types for gt in allowed)
 
     def get_absolute_url(self):
-        return reverse('oauth2_provider:detail', args=[str(self.id)])
+        return reverse('oauth2_provider_v2:detail-v2', args=[str(self.id)])
 
     def get_allowed_schemes(self):
         allowed_schemes = []

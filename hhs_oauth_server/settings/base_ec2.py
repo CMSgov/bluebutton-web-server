@@ -272,6 +272,8 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'apps.dot_ext.throttling.ThrottleMiddleware',
     'waffle.middleware.WaffleMiddleware',
+    'hhs_oauth_server.middleware.V1EndpointsMiddleware',
+    'hhs_oauth_server.middleware.V2EndpointsMiddleware',
     'apps.dot_ext.middleware.AuthorizationViewMiddleware',
     # AxesMiddleware should be the last middleware in the MIDDLEWARE list.
     # It only formats user lockout messages and renders Axes lockout responses
@@ -788,7 +790,7 @@ SIGNUP_TIMEOUT_DAYS = env('SIGNUP_TIMEOUT_DAYS', 7)
 ORGANIZATION_NAME = 'CMS Medicare Blue Button'
 
 LOGIN_REDIRECT_URL = '/'
-LOGIN_URL = '/v1/accounts/login'
+LOGIN_URL = '/v2/accounts/login'
 
 LOGOUT_REDIRECT_URL = '/'
 
@@ -868,7 +870,7 @@ DEFAULT_SAMPLE_FHIR_ID_V3 = env('DJANGO_DEFAULT_SAMPLE_FHIR_ID_V3', '-3025000000
 TESTCLIENT_REDIRECT_URI = '/testclient/callback'
 
 OFFLINE = False
-EXTERNAL_LOGIN_TEMPLATE_NAME = '/v1/accounts/upstream-login'
+EXTERNAL_LOGIN_TEMPLATE_NAME = '/v2/accounts/upstream-login'
 
 BLOCK_HTTP_REDIRECT_URIS = False
 IS_MEDIA_URL_LOCAL = False
