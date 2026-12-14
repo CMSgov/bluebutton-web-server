@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytz
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core import mail
 from django.test import TestCase
 from django.test.client import Client
 from django.urls import reverse
@@ -15,6 +17,7 @@ from apps.accounts.constants import (
     MAIL_SENT_EVENT,
     MAILER_EVENT_LOGGERS,
 )
+from apps.accounts.emails import get_hostname, send_activation_key_via_email
 from apps.accounts.models import ActivationKey, UserIdentificationLabel, UserProfile
 from apps.constants import USER_TYPE_DEV
 from apps.fhir.bluebutton.models import Crosswalk
@@ -49,6 +52,16 @@ class CreateDeveloperAccountTestCase(TestCase):
 
     def tearDown(self):
         cleanup_logger(self.logger_registry)
+
+    @override_switch('outreach_email', active=True)
+    def test_activation_email_uses_enabled_version(self):
+        user = SimpleNamespace(username='test@example.com', email='test@example.com')
+        for enabled, route in ((True, 'activation_verify'), (False, 'activation_verify_v2')):
+            with self.subTest(enable_v1=enabled), override_switch('enable_v1', active=enabled):
+                send_activation_key_via_email(user, 'sample-key')
+                expected = get_hostname() + reverse(route, args=('sample-key',))
+                self.assertIn(expected, mail.outbox[-1].body)
+                self.assertIn(expected, mail.outbox[-1].alternatives[0].content)
 
     @override_switch('signup', active=True)
     @override_switch('login', active=True)
