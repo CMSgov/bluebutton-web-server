@@ -848,7 +848,7 @@ def get_matching_patients(response_json: Dict[str, Any], accept_multiple_patient
 
     Returns:
         list[Patient]: A list of patient resources (empty if no match is found,
-        or if multiple matches are found for client credentials grant).
+        or if multiple matches are found when accept_multiple_patients is False).
     """
     bundle = Bundle.model_validate(response_json)
 
