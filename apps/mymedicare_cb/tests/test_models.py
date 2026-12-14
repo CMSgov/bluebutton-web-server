@@ -35,10 +35,6 @@ mock_request.session = {'version': 2}
 
 
 def search_fhir_id_by_identifier_side_effect(search_identifier, request, version) -> str:
-    # Would try to retrieve these values via os envvars, but not sure what those look like in the jenkins pipeline
-    # request.session['beneficiary_date_of_birth'] = '1960-01-01'
-    # request.session['beneficiary_first_name'] = 'Test'
-    # request.session['beneficiary_last_name'] = 'User'
     result = {
         'beneficiary_date_of_birth': '1960-01-01',
         'beneficiary_first_name': 'Test',

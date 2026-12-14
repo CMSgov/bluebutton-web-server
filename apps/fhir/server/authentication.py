@@ -199,6 +199,7 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
     if mbi:
         try:
             search_result = search_fhir_id_by_identifier_mbi(mbi, request, version)
+            fhir_id = search_result.get('fhir_id')
         except UpstreamServerException as err:
             log_match_fhir_id(request, version, None, hicn_hash, False, 'M', str(err))
             # Don't return a 404 because retrying later will not fix this.
@@ -206,7 +207,7 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
                 error=str(err.detail), error_type=MatchFhirIdErrorType.UPSTREAM, lookup_type=MatchFhirIdLookupType.MBI
             )
 
-        if search_result.get('fhir_id'):
+        if fhir_id:
             # Found beneficiary!
             log_match_fhir_id(
                 request, version, search_result.get('fhir_id'), hicn_hash, True, 'M', 'FOUND beneficiary via user_mbi'
@@ -223,6 +224,7 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
     if hicn_hash and version != Versions.V3:
         try:
             search_result = search_fhir_id_by_identifier_hicn_hash(hicn_hash, request, version)
+            fhir_id = search_result.get('fhir_id')
         except UpstreamServerException as err:
             log_match_fhir_id(request, version, None, hicn_hash, False, 'H', str(err))
             return MatchFhirIdResult(
@@ -231,7 +233,7 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
                 lookup_type=MatchFhirIdLookupType.HICN_HASH,
             )
 
-        if search_result.get('fhir_id'):
+        if fhir_id:
             log_match_fhir_id(
                 request, version, search_result.get('fhir_id'), hicn_hash, True, 'H', 'FOUND beneficiary via hicn_hash'
             )
