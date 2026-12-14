@@ -838,30 +838,30 @@ def format_patient_name(patient_data: dict) -> str:
         return 'Unknown'
 
 
-def is_patient_match_found(response_json: Dict[str, Any]) -> tuple[bool, dict | None]:
+def get_matching_patients(response_json: Dict[str, Any], accept_multiple_patients: bool) -> list[Patient]:
     """
-    This is a utility function to check if a patient match is found. If a patient match is found,
-    a boolean value of True will be returned. If no patient match is found, a boolean value of False will be returned.
+    This is a utility function to retrieve matching patients from a FHIR Bundle response.
 
     Args:
         response_json: The response from BFD as a json/dict object, should include an organization and a patient resource
+        accept_multiple_patients: Boolean indicating if multiple patient matches are acceptable
 
     Returns:
-        bool: True and the patient resource if a patient match is found, False and None otherwise
+        list[Patient]: A list of patient resources (empty if no match is found,
+        or if multiple matches are found when accept_multiple_patients is False).
     """
-    bundle = Bundle.parse_obj(response_json)
+    bundle = Bundle.model_validate(response_json)
 
-    patient_count = 0
-    patient = None
+    patients = []
     for entry in bundle.entry or []:
         if isinstance(entry.resource, Patient):
-            patient_count += 1
-            patient = entry.resource
+            patients.append(entry.resource)
 
-    if patient_count == 1:
-        return True, patient
-    else:
-        return False, None
+    # If multiple patients are not acceptable, there should be at most one matching patient
+    if not accept_multiple_patients and len(patients) > 1:
+        return []
+
+    return patients
 
 
 def get_patient_match_response_json(url: str, json: str, headers: Dict[str, str], method: str) -> Dict[str, Any]:
