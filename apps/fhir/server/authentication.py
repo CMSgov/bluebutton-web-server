@@ -209,11 +209,9 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
 
         if fhir_id:
             # Found beneficiary!
-            log_match_fhir_id(
-                request, version, search_result.get('fhir_id'), hicn_hash, True, 'M', 'FOUND beneficiary via user_mbi'
-            )
+            log_match_fhir_id(request, version, fhir_id, hicn_hash, True, 'M', 'FOUND beneficiary via user_mbi')
             return MatchFhirIdResult(
-                search_result=search_result, fhir_id=search_result.get('fhir_id'), lookup_type=MatchFhirIdLookupType.MBI
+                search_result=search_result, fhir_id=fhir_id, lookup_type=MatchFhirIdLookupType.MBI
             )
 
     # Perform secondary lookup using HICN_HASH
@@ -234,12 +232,10 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
             )
 
         if fhir_id:
-            log_match_fhir_id(
-                request, version, search_result.get('fhir_id'), hicn_hash, True, 'H', 'FOUND beneficiary via hicn_hash'
-            )
+            log_match_fhir_id(request, version, fhir_id, hicn_hash, True, 'H', 'FOUND beneficiary via hicn_hash')
             return MatchFhirIdResult(
                 search_result=search_result,
-                fhir_id=search_result.get('fhir_id'),
+                fhir_id=fhir_id,
                 lookup_type=MatchFhirIdLookupType.HICN_HASH,
             )
 

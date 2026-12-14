@@ -42,15 +42,8 @@ def search_fhir_id_by_identifier_side_effect(search_identifier, request, version
         'fhir_id': '-20140000008325',
     }
 
-    if version == Versions.V1:
-        result['fhir_id'] = '-20140000008325'
-        return result
-    elif version == Versions.V2:
-        result['fhir_id'] = '-20140000008325'
-        return result
-    elif version == Versions.V3:
+    if version == Versions.V3:
         result['fhir_id'] = '-30250000008325'
-        return result
     return result
 
 
