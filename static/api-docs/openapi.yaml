@@ -467,6 +467,26 @@ paths:
           required: false
           description: |-
             The processing outcome of the claim (complete | error | partial).
+        - in: query
+          name: _profile
+          schema:
+            type: string
+          required: false
+          description: |-
+            Selects which EOB profile (shape of data) is returned. If omitted, the default CMS Blue Button profile is returned
+            (all data elements, including financial data); using the default is recommended.
+            Supports OR (comma-separated values) but not AND. C4BB URLs may include a version (e.g. `|2.2.0`).
+
+            Profiles (Pharmacy, Professional-NonClinician, Inpatient-Institutional, Outpatient-Institutional):
+              - CMS profile: `https://bluebutton.cms.gov/fhir/StructureDefinition/CMS-ExplanationOfBenefit-{Type}`
+              - C4BB profile (core data set, includes financial data): `http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-{Type}`
+              - C4BB Basis profile (only Basis-profiled fields, no financial data): `http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-{Type}-Basis`
+
+            The profile of each returned EOB is listed in `meta.profile`.
+
+            Examples:
+              - _profile=http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Pharmacy-Basis
+              - _profile=https://bluebutton.cms.gov/fhir/StructureDefinition/CMS-ExplanationOfBenefit-Inpatient-Institutional,http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Pharmacy-Basis
 
       responses:
         '200':
