@@ -16,7 +16,7 @@ from voluptuous import (
 )
 
 from apps.accounts.models import UserProfile
-from apps.constants import CLIENT_CREDENTIALS, OPERATION_OUTCOME, SAMPLE_CAN_USER_FHIR_ID_V3, USER_TYPE_DEV
+from apps.constants import OPERATION_OUTCOME, SAMPLE_CAN_USER_FHIR_ID_V3, USER_TYPE_DEV
 from apps.fhir.bluebutton.models import Crosswalk
 from apps.fhir.bluebutton.utils import (
     FhirServerAuth,
@@ -615,25 +615,25 @@ def test_determine_eob_search_parameter_to_add(query_param, part_d_eob_only, exp
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    'patient_bundle_file, grant_type, expected_patient_ids',
+    'patient_bundle_file, allow_multiple_patients, expected_patient_ids',
     [
-        # Zero patient resources returns empty for any grant type
-        ('no_patient_match_found_response.json', CLIENT_CREDENTIALS, []),
-        ('no_patient_match_found_response.json', 'token-exchange', []),
-        # Single patient match returns patient for any grant type
-        ('one_patient_match_found_response.json', CLIENT_CREDENTIALS, ['-502120048']),
-        ('one_patient_match_found_response.json', 'token-exchange', ['-502120048']),
-        # Multiple patient matches returns empty list for client_credentials
-        ('multiple_patient_matches_found_response.json', CLIENT_CREDENTIALS, []),
-        # Multiple patient matches found returns multiple matches for token-exchange
+        # Zero patient resources returns empty for any value of allow_multiple_patients
+        ('no_patient_match_found_response.json', False, []),
+        ('no_patient_match_found_response.json', True, []),
+        # Single patient match returns patient for any value of allow_multiple_patients
+        ('one_patient_match_found_response.json', False, ['-502120048']),
+        ('one_patient_match_found_response.json', True, ['-502120048']),
+        # Multiple patient matches returns empty list when allow_multiple_patients is False
+        ('multiple_patient_matches_found_response.json', False, []),
+        # Multiple patient matches found returns multiple matches when allow_multiple_patients is True
         (
             'multiple_patient_matches_found_response.json',
-            'token-exchange',
+            True,
             ['-502120048', '12345'],
         ),
     ],
 )
-def test_get_matching_patients(patient_bundle_file, grant_type, expected_patient_ids):
+def test_get_matching_patients(patient_bundle_file, allow_multiple_patients, expected_patient_ids):
     """
     Test handling of different patient match response scenarios from BFD in the
     get_matching_patients function in the authorization process. Note we are just checking
@@ -642,6 +642,6 @@ def test_get_matching_patients(patient_bundle_file, grant_type, expected_patient
     with open(f'apps/fhir/bluebutton/tests/sample_responses/{patient_bundle_file}') as f:
         patient_bundle = json.load(f)
 
-    patients = get_matching_patients(patient_bundle, grant_type)
+    patients = get_matching_patients(patient_bundle, allow_multiple_patients)
 
     assert [patient.id for patient in patients] == expected_patient_ids

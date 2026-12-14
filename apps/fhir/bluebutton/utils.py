@@ -16,7 +16,7 @@ from oauth2_provider.models import AccessToken
 from pytz import timezone
 
 import apps.logging.request_logger as bb2logging
-from apps.constants import CLIENT_CREDENTIALS, HHS_SERVER_LOGNAME_FMT, OPERATION_OUTCOME
+from apps.constants import HHS_SERVER_LOGNAME_FMT, OPERATION_OUTCOME
 from apps.dot_ext.utils import get_api_version_number_from_url, tkn_checksum
 from apps.fhir.bluebutton.models import Crosswalk, Fhir_Response
 from apps.fhir.constants import (
@@ -838,13 +838,13 @@ def format_patient_name(patient_data: dict) -> str:
         return 'Unknown'
 
 
-def get_matching_patients(response_json: Dict[str, Any], grant_type: str) -> list[Patient]:
+def get_matching_patients(response_json: Dict[str, Any], accept_multiple_patients: bool) -> list[Patient]:
     """
     This is a utility function to retrieve matching patients from a FHIR Bundle response.
 
     Args:
         response_json: The response from BFD as a json/dict object, should include an organization and a patient resource
-        grant_type: The grant type used for the request (e.g., 'client_credentials', 'token_exchange')
+        accept_multiple_patients: Boolean indicating if multiple patient matches are acceptable
 
     Returns:
         list[Patient]: A list of patient resources (empty if no match is found,
@@ -857,8 +857,8 @@ def get_matching_patients(response_json: Dict[str, Any], grant_type: str) -> lis
         if isinstance(entry.resource, Patient):
             patients.append(entry.resource)
 
-    # If using client credentials grant, there should be at most one matching patient
-    if grant_type == CLIENT_CREDENTIALS and len(patients) > 1:
+    # If multiple patients are not acceptable, there should be at most one matching patient
+    if not accept_multiple_patients and len(patients) > 1:
         return []
 
     return patients

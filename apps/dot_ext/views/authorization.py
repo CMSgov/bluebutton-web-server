@@ -879,7 +879,8 @@ class TokenView(DotTokenView):
                         headers=headers,
                         method='POST',
                     )
-                    matched_patients = get_matching_patients(patient_bundle, grant_type)
+                    # We do not allow multiple patient matches for client_credentials flow, so we pass False here
+                    matched_patients = get_matching_patients(patient_bundle, False)
                     if matched_patients:
                         # Take the first patient from the list of matching patients. Note
                         # that there should only be one matching patient for client_credentials
