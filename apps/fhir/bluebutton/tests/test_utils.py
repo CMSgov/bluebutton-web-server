@@ -857,7 +857,7 @@ def test_get_date_of_birth_from_patient_response(patient_response, expected_dob)
                 'deceasedBoolean': False,
             },
             'Carol',
-            None,
+            '',
         ),
         # Confirm we can return None for first and last name if there is no resource attribute within the entry
         (

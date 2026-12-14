@@ -1003,7 +1003,7 @@ def get_patient_first_and_last_name(patient_data: dict) -> tuple[Optional[str], 
 
     try:
         first_name = names[0].get('given', [])
-        last_name = names[0].get('family', None)
+        last_name = names[0].get('family', '')
 
         return first_name[0], last_name
     except IndexError:
