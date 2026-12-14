@@ -20,7 +20,7 @@ from apps.constants import OPERATION_OUTCOME, SAMPLE_CAN_USER_FHIR_ID_V3, USER_T
 from apps.fhir.bluebutton.models import Crosswalk
 from apps.fhir.bluebutton.utils import (
     FhirServerAuth,
-    _extract_entry_from_response,
+    _extract_patient_from_response,
     build_oauth_resource,
     crosswalk_patient_id,
     determine_eob_search_parameter_to_add,
@@ -653,6 +653,7 @@ def test_determine_eob_search_parameter_to_add(query_param, part_d_eob_only, exp
 @pytest.mark.parametrize(
     'patient_response, expected_dob',
     [
+        # Happy path, retrieve DOB as it is a Bundle with a Patient resourceType
         (
             {
                 'resourceType': 'Bundle',
@@ -672,23 +673,40 @@ def test_determine_eob_search_parameter_to_add(query_param, part_d_eob_only, exp
             },
             '1987-11-16',
         ),
+        # Another happy path, retrieve the DOB correctly as it is a Patient resourceType
         (
             {
-                'resourceType': 'Bundle',
-                'total': 1,
-                'entry': [
-                    {
-                        'resource': {
-                            'resourceType': 'Patient',
-                            'name': [{'family': 'Hermann103', 'given': ['Carol737', 'M']}],
-                            'gender': 'female',
-                            'birthDate': '1967-01-09',
-                        }
-                    }
-                ],
+                'resourceType': 'Patient',
+                'name': [{'family': 'Hermann103', 'given': ['Carol737', 'M']}],
+                'gender': 'female',
+                'birthDate': '1967-01-09',
             },
             '1967-01-09',
         ),
+        # Patient resource, but birthDate is None
+        (
+            {
+                'resource': {
+                    'resourceType': 'Patient',
+                    'name': [{'family': 'Hermann103', 'given': ['Carol737', 'M']}],
+                    'gender': 'female',
+                    'birthDate': None,
+                },
+            },
+            None,
+        ),
+        # Patient resource, but no birthDate attribute
+        (
+            {
+                'resource': {
+                    'resourceType': 'Patient',
+                    'name': [{'family': 'Hermann103', 'given': ['Carol737', 'M']}],
+                    'gender': 'female',
+                },
+            },
+            None,
+        ),
+        # There is no entry value in the Bundle, so None is expected here
         (
             {
                 'resourceType': 'Bundle',
@@ -697,13 +715,16 @@ def test_determine_eob_search_parameter_to_add(query_param, part_d_eob_only, exp
             },
             None,
         ),
+        # Given the patient_response is a blank dictionary, return None
         (
             {},
             None,
         ),
+        # Return None as there is no resourceType attribute in the patient_response and the _extract_patient_from_response
+        # will return None because of that
         (
             {'birthDate': '1950-01-01'},
-            '1950-01-01',
+            None,
         ),
     ],
 )
@@ -825,6 +846,19 @@ def test_get_date_of_birth_from_patient_response(patient_response, expected_dob)
             'Carol',
             'vañ der Berg',
         ),
+        # Confirm we can retrieve the first_name correctly and last_name is None if there is no 'family' attribute
+        # in the name element
+        (
+            {
+                'resourceType': 'Patient',
+                'name': [{'use': 'usual', 'given': ['Carol', 'M']}],
+                'gender': 'female',
+                'birthDate': '1987-11-16',
+                'deceasedBoolean': False,
+            },
+            'Carol',
+            None,
+        ),
         # Confirm we can return None for first and last name if there is no resource attribute within the entry
         (
             {
@@ -923,14 +957,41 @@ def test_get_patient_first_and_last_name(patient_response, expected_first_name, 
             None,
             None,
         ),
+        (
+            {
+                'resourceType': 'Bundle',
+                'total': 1,
+                'entry': [
+                    {
+                        'resource': {
+                            'resourceType': 'Practitioner',
+                            'name': [{'family': 'van Beethoven', 'given': ['Ludwig', 'Jordan']}],
+                            'gender': 'female',
+                            'birthDate': '1967-01-09',
+                        }
+                    }
+                ],
+            },
+            None,
+        ),
+        (
+            {
+                'resourceType': 'Practitioner',
+                'name': [{'family': 'van Beethoven', 'given': ['Ludwig', 'Jordan']}],
+                'gender': 'female',
+                'birthDate': '1967-01-09',
+            },
+            None,
+        ),
     ],
 )
-def test_extract_entry_from_response(response_data, expected_result) -> None:
-    """_summary_
+def test_extract_patient_from_response(response_data, expected_result) -> None:
+    """Ensure we return the expected output from _extract_patient_from_response based on given inputs.
+    Specifically want to ensure we only return a non-None response if it is a Patient resource
 
     Args:
-        response_data (_type_): _description_
-        expected_result (_type_): _description_
+        response_data: The response data from BFD
+        expected_result: Result we expect to see given the input
     """
-    result = _extract_entry_from_response(response_data)
+    result = _extract_patient_from_response(response_data)
     assert result == expected_result

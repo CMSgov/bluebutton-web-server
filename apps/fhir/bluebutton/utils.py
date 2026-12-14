@@ -16,10 +16,11 @@ from oauth2_provider.models import AccessToken
 from pytz import timezone
 
 import apps.logging.request_logger as bb2logging
-from apps.constants import HHS_SERVER_LOGNAME_FMT, OPERATION_OUTCOME
+from apps.constants import FHIR_RES_TYPE_PATIENT, HHS_SERVER_LOGNAME_FMT, OPERATION_OUTCOME
 from apps.dot_ext.utils import get_api_version_number_from_url, tkn_checksum
 from apps.fhir.bluebutton.models import Crosswalk, Fhir_Response
 from apps.fhir.constants import (
+    BUNDLE_RESOURCE_TYPE,
     FHIR_PARAM_FORMAT,
     MBI_URL,
     REQUEST_EOB_KEEP_ALIVE,
@@ -813,7 +814,7 @@ def format_patient_name(patient_data: dict) -> str:
         A formatted full name string, or 'Unknown' if no name is found.
     """
 
-    patient_data = _extract_entry_from_response(patient_data)
+    patient_data = _extract_patient_from_response(patient_data)
     if not patient_data:
         return 'Unknown'
 
@@ -971,7 +972,7 @@ def get_date_of_birth_from_patient_response(patient_data: dict) -> Optional[str]
         Optional[str]: The date of birth of the patient
     """
     try:
-        patient_data = _extract_entry_from_response(patient_data)
+        patient_data = _extract_patient_from_response(patient_data)
         if not patient_data:
             return None
 
@@ -992,7 +993,7 @@ def get_patient_first_and_last_name(patient_data: dict) -> tuple[Optional[str], 
     Returns:
         A tuple of two optional strings
     """
-    patient_data = _extract_entry_from_response(patient_data)
+    patient_data = _extract_patient_from_response(patient_data)
     if not patient_data:
         return None, None
 
@@ -1002,17 +1003,17 @@ def get_patient_first_and_last_name(patient_data: dict) -> tuple[Optional[str], 
 
     try:
         first_name = names[0].get('given', [])
-        last_name = names[0].get('family', '')
+        last_name = names[0].get('family', None)
 
         return first_name[0], last_name
     except IndexError:
         return None, None
 
 
-def _extract_entry_from_response(response_data: dict) -> dict:
-    """Utility function to extract either first entry from a bundle response from BFD
-    or to just return the response_data if it does not contain a top-level resourceType attribute
-    equal to 'Bundle'
+def _extract_patient_from_response(response_data: dict) -> dict:
+    """Utility function to extract patient data from a bundle response from BFD or to just return
+    response_data if the top-level resourceType attribute is equal to 'Patient'. Return None if resourceType
+    does not equal 'Patient'.
 
     Args:
         response_data (dict): A FHIR resource response from BFD
@@ -1021,11 +1022,15 @@ def _extract_entry_from_response(response_data: dict) -> dict:
         dict: Either the 'resource' attribute of the 0-index entry element, the response_data itself, or None
     """
     entry = None
-    if response_data and response_data.get('resourceType') == 'Bundle':
+    if response_data and response_data.get('resourceType') == BUNDLE_RESOURCE_TYPE:
         entries = response_data.get('entry', [])
-        if not entries:
+        try:
+            entry = entries[0].get('resource', {})
+        except IndexError:
             return None
-        entry = entries[0].get('resource', {})
-    elif response_data:
+
+        if not entries or entry.get('resourceType') != FHIR_RES_TYPE_PATIENT:
+            return None
+    elif response_data and response_data.get('resourceType') == FHIR_RES_TYPE_PATIENT:
         entry = response_data
     return entry
