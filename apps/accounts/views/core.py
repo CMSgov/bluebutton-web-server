@@ -6,6 +6,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
+from waffle import switch_is_active
 
 from apps.accounts.forms import AccountSettingsForm, SignupForm
 from apps.accounts.models import UserProfile
@@ -56,7 +57,8 @@ def account_settings(request):
             up.organization_name = data['organization_name']
             up.save()
             messages.success(request, 'Your account settings have been updated.')
-            return HttpResponseRedirect(reverse('account_settings'))
+            redirect_name = 'account_settings' if switch_is_active('enable_v1') else 'account_settings_v2'
+            return HttpResponseRedirect(reverse(redirect_name))
 
         else:
             # the form had errors

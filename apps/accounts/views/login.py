@@ -6,6 +6,7 @@ from django.contrib.auth.views import LoginView, PasswordChangeView
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
+from waffle import switch_is_active
 
 from apps.accounts.forms import AuthenticationForm
 from apps.accounts.validators import PasswordReuseAndMinAgeValidator
@@ -32,7 +33,10 @@ class LoginView(LoginView):
                     the_validator = v
                     break
             if the_validator is not None and the_validator.password_expired(form.get_user()):
-                return HttpResponseRedirect(reverse('expired_password_change'))
+                redirect_name = (
+                    'expired_password_change' if switch_is_active('enable_v1') else 'expired_password_change_v2'
+                )
+                return HttpResponseRedirect(reverse(redirect_name))
         return response
 
 
