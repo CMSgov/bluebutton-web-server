@@ -28,12 +28,18 @@ from oauth2_provider.settings import oauth2_settings
 
 import apps.logging.request_logger as logging
 from apps.capabilities.models import ProtectedCapability
+from apps.constants import TOKEN_EXCHANGE
 from apps.dot_ext.constants import (
     AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
+    AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE,
     AUTH_CODE_SUPPORTED_TYPES,
     AUTH_CODE_TYPE,
     CLIENT_CREDENTIALS_SUPPORTED_TYPES,
     CLIENT_CREDENTIALS_TYPE,
+    JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES,
+    JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE,
+    TOKEN_EXCHANGE_SUPPORTED_TYPES,
+    TOKEN_EXCHANGE_TYPE,
 )
 
 ONE_HOUR = _('for 1 hour')
@@ -193,6 +199,11 @@ class Application(AbstractApplication):
             AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
             'AUTH_CODE_AND_CLIENT_CREDS - Can authorize with grant_type = authorization_code or client_credentials',
         ),
+        (TOKEN_EXCHANGE_TYPE, f'TOKEN_EXCHANGE - Can only authorize with grant_type = {TOKEN_EXCHANGE}'),
+        (
+            AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE,
+            f'AUTH_CODE_AND_TOKEN_EXCHANGE - Can authorize with grant_type = authorization_code or {TOKEN_EXCHANGE}',
+        ),
     )
 
     allowed_auth_type = models.CharField(
@@ -263,6 +274,9 @@ class Application(AbstractApplication):
             allowed.append(self.GRANT_CLIENT_CREDENTIALS)
         if self.allowed_auth_type in AUTH_CODE_SUPPORTED_TYPES:
             allowed.append(self.GRANT_AUTHORIZATION_CODE)
+        if self.allowed_auth_type in TOKEN_EXCHANGE_SUPPORTED_TYPES:
+            # Django OAuth Toolkit does not have a built-in constant for TOKEN_EXCHANGE grant type
+            allowed.append(TOKEN_EXCHANGE)
         return any(gt in grant_types for gt in allowed)
 
     def get_absolute_url(self):
@@ -314,8 +328,8 @@ class Application(AbstractApplication):
         if self.allowed_auth_type not in itertools.chain(*self.APPLICATION_AUTH_CHOICES):
             raise ValueError('Invalid allowed_auth_type: ' + self.allowed_auth_type)
 
-        if self.allowed_auth_type in CLIENT_CREDENTIALS_SUPPORTED_TYPES and not self.jwks_uri:
-            raise ValueError("jwks_uri cannot be null when allowed_auth_type is 'client_credentials' or 'both'.")
+        if self.allowed_auth_type in JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES and not self.jwks_uri:
+            raise ValueError(JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE)
 
         # Check if data_access_type is changed
         # if so, log and leave existing access grants unchanged
@@ -372,11 +386,11 @@ class Application(AbstractApplication):
                 condition=(
                     models.Q(allowed_auth_type=AUTH_CODE_TYPE)
                     | models.Q(
-                        allowed_auth_type__in=CLIENT_CREDENTIALS_SUPPORTED_TYPES,
+                        allowed_auth_type__in=JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES,
                         jwks_uri__isnull=False,
                     )
                 ),
-                name='jwks_uri_required_for_client_credentials_or_both',
+                name='jwks_uri_required_for_client_credentials_or_token_exchange',
             )
         ]
 

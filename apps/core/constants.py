@@ -48,4 +48,14 @@ WAFFLE_FEATURE_SWITCHES = (
         True,
         'This allows users in the sandbox account management UI to set JWKs and allowed auth type settings on their apps.',
     ),
+    (
+        'enable_smart_permission_ticket',
+        True,
+        'This enables the IAS smart permission ticket flow.',
+    ),
+    (
+        'smart_permission_ticket_validation',
+        True,
+        'Are we verifying JWT properties and signatures on smart_permission_ticket flow',
+    ),
 )

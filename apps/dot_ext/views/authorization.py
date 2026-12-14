@@ -57,15 +57,17 @@ from apps.constants import (
     HHS_SERVER_LOGNAME_FMT,
     OPENID_SCOPE,
     REFRESH_TOKEN,
+    TOKEN_EXCHANGE,
     USER_TYPE_ALIGNED_NETWORKS_BENEFICIARY,
 )
 from apps.dot_ext.constants import (
-    APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE,
-    ASYMMETRIC_AUTH_DISABLED,
     AUDIT_EVENT_SCOPE_ERROR_MESSAGE,
     CLIENT_CREDENTIALS_TYPE,
     DATETIME_ISO_FORMAT,
+    FEATURE_DISABLED,
     PATIENT_DATA_CANNOT_BE_FOUND,
+    TOKEN_EXCHANGE_TYPE,
+    UNAUTHORIZED_AUTH_CALL_TYPE_MSG,
 )
 from apps.dot_ext.forms import SimpleAllowForm
 from apps.dot_ext.loggers import (
@@ -99,6 +101,8 @@ from apps.dot_ext.validators import (
     AsymmetricAuthTokenRequestValidator,
     CMSAlignedNetworksJWTValidator,
     CMSAlignedNetworksTokenRequestValidator,
+    SmartPermissionTicketJWTValidator,
+    SmartPermissionTicketTokenRequestValidator,
 )
 from apps.fhir.bluebutton.exceptions import UpstreamServerException
 from apps.fhir.bluebutton.models import Crosswalk, hash_id_value
@@ -351,10 +355,11 @@ class AuthorizationView(DotAuthorizationView):
                 status=HTTPStatus.BAD_REQUEST,
             )
 
-        if self.application.allowed_auth_type == CLIENT_CREDENTIALS_TYPE:
-            error_message = APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE.format(
-                self.application.name
-            )
+        if (
+            self.application.allowed_auth_type == CLIENT_CREDENTIALS_TYPE
+            or self.application.allowed_auth_type == TOKEN_EXCHANGE_TYPE
+        ):
+            error_message = UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(self.application.name)
             return JsonResponse(
                 {'status_code': HTTPStatus.FORBIDDEN, 'message': error_message},
                 status=HTTPStatus.FORBIDDEN,
@@ -756,12 +761,8 @@ class TokenView(DotTokenView):
                 client_assertion_type = request.POST.get('client_assertion_type', '')
                 has_asymmetric_params = bool(client_assertion_type or client_assertion)
 
-                if app.allowed_auth_type == 'CLIENT_CREDENTIALS':
-                    error_message = (
-                        APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE.format(
-                            app.name
-                        )
-                    )
+                if app.allowed_auth_type == CLIENT_CREDENTIALS_TYPE or app.allowed_auth_type == TOKEN_EXCHANGE_TYPE:
+                    error_message = UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(app.name)
                     return JsonResponse(
                         {'status_code': HTTPStatus.FORBIDDEN, 'message': error_message},
                         status=HTTPStatus.FORBIDDEN,
@@ -817,7 +818,7 @@ class TokenView(DotTokenView):
                         return JsonResponse(
                             {
                                 'status_code': HTTPStatus.FORBIDDEN,
-                                'message': ASYMMETRIC_AUTH_DISABLED,
+                                'message': FEATURE_DISABLED.format('Asymmetric Authentication'),
                             },
                             status=HTTPStatus.FORBIDDEN,
                         )
@@ -928,6 +929,44 @@ class TokenView(DotTokenView):
                             'message': 'Bad request',
                         },
                         status=HTTPStatus.BAD_REQUEST,
+                    )
+            elif grant_type == TOKEN_EXCHANGE:
+                if waffle.switch_is_active('enable_smart_permission_ticket'):
+                    smart_perm_ticket_token_req_validator = SmartPermissionTicketTokenRequestValidator(
+                        request=request, app=app, grant_type=grant_type
+                    )
+
+                    # Check for required params for smart permission ticket
+                    request_validation_result = smart_perm_ticket_token_req_validator.validate_request_params()
+                    if request_validation_result:
+                        return request_validation_result
+                    # Only support v3 calls or calls having supported types
+                    call_allowed_result = smart_perm_ticket_token_req_validator.check_if_call_is_allowed(version)
+                    if call_allowed_result:
+                        return call_allowed_result
+                    try:
+                        smart_perm_ticket_jwt_validator = SmartPermissionTicketJWTValidator(
+                            request=request, app=app, grant_type=grant_type
+                        )
+                        # NOTE: Will need to add validation for the subject token, include patient matching in future stories
+                        smart_perm_ticket_jwt_validator.authenticate_and_validate_token(
+                            request.POST.get('client_assertion', '')
+                        )
+                    except Exception:
+                        return JsonResponse(
+                            {
+                                'status_code': HTTPStatus.BAD_REQUEST,
+                                'message': 'Bad request',
+                            },
+                            status=HTTPStatus.BAD_REQUEST,
+                        )
+                else:
+                    return JsonResponse(
+                        {
+                            'status_code': HTTPStatus.FORBIDDEN,
+                            'message': FEATURE_DISABLED.format('Smart Permission Ticket'),
+                        },
+                        status=HTTPStatus.FORBIDDEN,
                     )
         except (InvalidClientError, InvalidGrantError, InvalidRequestError) as error:
             return json_response_from_oauth2_error(error)

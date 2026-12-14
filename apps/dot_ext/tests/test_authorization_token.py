@@ -24,13 +24,14 @@ from apps.constants import (
 )
 from apps.dot_ext.constants import (
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
-    APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE,
     AUTH_CODE_TYPE,
     CC_SYSTEM_MEDICARE_NUMBER,
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_TYPE,
     IDME_LOWER_ISS,
     PATIENT_DATA_CANNOT_BE_FOUND,
+    TOKEN_EXCHANGE_TYPE,
+    UNAUTHORIZED_AUTH_CALL_TYPE_MSG,
 )
 from apps.dot_ext.models import AccessTokenExtension, Application
 from apps.dot_ext.utils import (
@@ -91,11 +92,11 @@ class TestAuthorizeTokenEndpoint(BaseApiTest):
         assert response.json()['message'] == APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED.format(application.name)
 
     @override_switch('v3_endpoints', active=True)
-    def test_authorization_code_grant_type_when_app_is_only_allowed_client_credentials(
+    def test_authorization_code_grant_type_when_app_is_only_allowed_client_credentials_or_token_exchange(
         self,
     ):
         """Purpose of this test is to show that if a call is made to the token endpoint, and the app has
-        allowed_auth_type of CLIENT_CREDENTIALS, and the grant_type is not client_credentials, that a 403 error
+        allowed_auth_type of CLIENT_CREDENTIALS or TOKEN_EXCHANGE, and the grant_type is not client_credentials, that a 403 error
         with a specific message will be returned
         """
         redirect_uri = 'com.custom.bluebutton://example.it'
@@ -153,18 +154,17 @@ class TestAuthorizeTokenEndpoint(BaseApiTest):
         }
         body = urlencode(token_request_data)
 
-        application.allowed_auth_type = CLIENT_CREDENTIALS_TYPE  # update to disable auth code based token
-        application.save()
+        for allowed_auth_type in (CLIENT_CREDENTIALS_TYPE, TOKEN_EXCHANGE_TYPE):
+            application.allowed_auth_type = allowed_auth_type  # update to disable auth code based token
+            application.save()
 
-        response = self.client.post(
-            f'/v{Versions.V3}/o/token/',
-            data=body,
-            content_type='application/x-www-form-urlencoded',
-        )
-        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
-        assert response.json()['message'] == (
-            APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE.format(application.name)
-        )
+            response = self.client.post(
+                f'/v{Versions.V3}/o/token/',
+                data=body,
+                content_type='application/x-www-form-urlencoded',
+            )
+            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+            assert response.json()['message'] == (UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(application.name))
 
     def test_retrieve_prior_include_samhsa_and_part_d_eob_only_values_non_refresh_token_grant_type(self) -> None:
         """The _retrieve_prior_include_samhsa_and_part_d_eob_only_values will always return a value of True for

@@ -27,13 +27,17 @@ from apps.constants import (
     PATIENT_SCOPE,
     TEST_APP_CLIENT_ID,
     TEST_APP_CLIENT_SECRET,
+    TOKEN_EXCHANGE,
 )
 from apps.dot_ext.constants import (
-    ASYMMETRIC_AUTH_DISABLED,
     AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
+    AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE,
     AUTH_CODE_TYPE,
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_TYPE,
+    FEATURE_DISABLED,
+    SUBJECT_TOKEN_TYPE_VALUE,
+    TOKEN_EXCHANGE_TYPE,
 )
 from apps.wellknown.views.jwks import _test_private_keys
 
@@ -260,7 +264,7 @@ def construct_can_payload(id_token: str, app_client_id: str) -> dict:
     }
 
 
-def construct_asymmetric_auth_payload(app_client_id: str) -> dict:
+def construct_client_assertion_payload(app_client_id: str) -> dict:
     """
     Constructs the payload for the Asymmetric Auth request to the Blue Button API token endpoint.
 
@@ -617,7 +621,7 @@ def test_clear_integration_flow(driver, basic_user, create_application, create_c
             {
                 'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
-                'error_description': 'client_secret should not be included in client_credentials call',
+                'error_description': 'client_secret should not be included in asymmetric_auth call',
             },
             True,
         ),
@@ -633,7 +637,7 @@ def test_clear_integration_flow(driver, basic_user, create_application, create_c
             {
                 'should_pass': False,
                 'status_code': HTTPStatus.FORBIDDEN,
-                'error_description': ASYMMETRIC_AUTH_DISABLED,
+                'error_description': FEATURE_DISABLED.format('Asymmetric Authentication'),
             },
             False,
         ),
@@ -672,7 +676,7 @@ def test_asymmetric_auth_flow_integration(
             grant_type=grant_type,
         )
 
-        ial_payload = construct_asymmetric_auth_payload(client_id)
+        ial_payload = construct_client_assertion_payload(client_id)
         client_assertion = jwt.encode(
             ial_payload,
             get_test_private_key(),
@@ -692,6 +696,284 @@ def test_asymmetric_auth_flow_integration(
             'code': authorization_code,
             'redirect_uri': redirect_uri,
             'code_verifier': code_verifier,
+        }
+
+        overrides = request_payload_overrides.copy()
+        token_url = overrides.pop('token_url', '/v3/o/token')
+        # Updates token request data dict based upon the test
+        # Removes any items that are 'None' in the parametrization
+        token_request_data.update(overrides)
+        token_request_data = {k: v for k, v in token_request_data.items() if v is not None}
+
+        access_token_response = client.post(
+            token_url,
+            data=urlencode(token_request_data),
+            content_type='application/x-www-form-urlencoded',
+        )
+        access_token_response_json = access_token_response.json()
+
+        if expected['should_pass']:
+            assert 'access_token' in access_token_response_json, 'Access token missing from response'
+            assert 'refresh_token' in access_token_response_json, 'Refresh token missing from response'
+            scope = access_token_response_json.get('scope', '')
+            assert EOB_SCOPE in scope, f'Expected scope "{EOB_SCOPE}" to be in response scope "{scope}"'
+        else:
+            assert access_token_response.status_code == expected['status_code']
+            assert expected['error_description'] in access_token_response_json.values()
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'app_config, request_payload_overrides, expected, enable_smart_permission_ticket',
+    [
+        # Test unsuccessful case where no subject_token in request
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {'token_url': '/v3/o/token', 'subject_token': None},  # strips 'subject_token' from request_token_data
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'Missing Required Parameter(s): subject_token',
+            },
+            True,
+        ),
+        # Test unsuccessful case where subject_token_type isn't included in request
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+                'subject_token_type': None,
+            },  # strips 'subject_token_type' from request_token_data
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'Missing Required Parameter(s): subject_token_type',
+            },
+            True,
+        ),
+        # Test unsuccessful case where client_assertion isn't included in request
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+                'client_assertion_type': None,  # Strips client_assertion_type from token request data
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'Missing Required Parameter(s): client_assertion_type',
+            },
+            True,
+        ),
+        # Test unsuccessful case where scope isn't included in request
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+                'scope': None,  # Strips scope from token request data
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'Missing Required Parameter(s): scope',
+            },
+            True,
+        ),
+        # Test unsuccessful case where app's client_assertion is missing.
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+                'client_assertion': None,  # Strips client_assertion
+                # Emulates adding back client_id to request to get past validate_app_is_active
+                # and hit the validate_params function instead
+                'client_id': TEST_APP_CLIENT_ID,
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'Missing Required Parameter(s): client_assertion',
+            },
+            True,
+        ),
+        # Ensure v2 call fails
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v2/o/token',  # Emulates calling version 2
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'A smart_permission_ticket token call was made for version: 2. You must use version 3 for smart_permission_ticket calls.',
+            },
+            True,
+        ),
+        # Ensure v1 call fails
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v1/o/token',  # Emulates calling version 1
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'A smart_permission_ticket token call was made for version: 1. You must use version 3 for smart_permission_ticket calls.',
+            },
+            True,
+        ),
+        # Ensure different client_assertion_type fails
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+                'client_assertion_type': 'random_client_assertion_type',  # Emulates invalid assertion type
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'client_assertion_type was wrong',
+            },
+            True,
+        ),
+        # Ensure different subject_token_type fails
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+                'subject_token_type': 'random_subject_token_type',  # Emulates invalid subject token type
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'subject_token_type was wrong',
+            },
+            True,
+        ),
+        # Ensure client_secret in request for asymmetric auth fails
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+                'client_secret': TEST_APP_CLIENT_SECRET,  # Emulates sending a secret along with asymmetric assertions
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.BAD_REQUEST,
+                'error_description': 'client_secret should not be included in smart_permission_ticket call',
+            },
+            True,
+        ),
+        # Ensure enable_smart_permission_ticket waffle switch not enabled returns a 403
+        (
+            {
+                'jwks_uri': 'http://localhost:8000/.well-known/jwks.json',
+                'allowed_auth_type': TOKEN_EXCHANGE_TYPE,
+            },
+            {
+                'token_url': '/v3/o/token',
+            },
+            {
+                'should_pass': False,
+                'status_code': HTTPStatus.FORBIDDEN,
+                'error_description': FEATURE_DISABLED.format('Smart Permission Ticket'),
+            },
+            False,
+        ),
+    ],
+)
+@override_switch('smart_permission_ticket_validation', active=True)
+@override_switch('v3_endpoints', active=True)
+def test_smart_permission_ticket_integration(
+    app_config,
+    request_payload_overrides,
+    expected,
+    enable_smart_permission_ticket,
+    basic_user,
+    create_capability,
+    create_application,
+    client,
+):
+    """
+    Integration test checking validation barriers along the Smart Permission Ticket token path.
+
+    Params:
+        app_config (dict) : Parameters passed in to create an application
+        request_payload_overrides (dict) : Runtime parameters used to explicitly update, overwrite, or mutate the standard token request.
+        expected (dict) : The outcome assertion criteria. Tracks whether a case should successfully return a
+            token pair or gracefully terminate with a verified HTTP status and error string match.
+        enable_smart_permission_ticket (bool) : True if enable_smart_permission_ticket switch is active, otherwise False
+    """
+    with override_switch('enable_smart_permission_ticket', active=enable_smart_permission_ticket):
+        # Assign constants for the test
+        client_id = TEST_APP_CLIENT_ID
+        scope_name = EOB_SCOPE
+        grant_type = TOKEN_EXCHANGE
+        # Needed to add this otherwise it would fail when looking up groups in a later method
+        Group.objects.create(name='BlueButton')
+        # Set up basic user, capability, and application
+        user = basic_user()
+        eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
+        application = create_application(
+            name='test',
+            grant_type='authorization-code',
+            user=user,
+            allowed_auth_type=app_config.get('allowed_auth_type'),
+            jwks_uri=app_config.get('jwks_uri'),
+            client_id=TEST_APP_CLIENT_ID,
+            client_secret=TEST_APP_CLIENT_SECRET,
+        )
+        application.scope.add(eob_capability)
+
+        smart_perm_ticket_payload = construct_client_assertion_payload(client_id)
+        client_assertion = jwt.encode(
+            smart_perm_ticket_payload,
+            get_test_private_key(),
+            algorithm='RS384',
+            headers={
+                'kid': TEST_APP_KID,
+                'typ': 'JWT',
+            },
+        )
+
+        token_request_data = {
+            'client_assertion': client_assertion,
+            'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+            'grant_type': grant_type,
+            'scope': scope_name,
+            'subject_token': client_assertion,
+            'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
         }
 
         overrides = request_payload_overrides.copy()

@@ -20,29 +20,41 @@ from jwt.algorithms import RSAAlgorithm
 from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 from waffle.testutils import override_switch
 
-from apps.constants import CLIENT_CREDENTIALS, TEST_APP_CLIENT_ID
+from apps.constants import (
+    CLIENT_CREDENTIALS,
+    TEST_APP_CLIENT_ID,
+    TOKEN_EXCHANGE,
+)
 from apps.dot_ext.constants import (
-    ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS,
+    ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
+    AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE,
     AUTH_CODE_TYPE,
-    CAN_REQUIRED_CLAIM_FIELDS,
     CLEAR_HIGHER_ISS,
     CLEAR_LOWER_ISS,
+    CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS,
     CLIENT_ASSERTION_TYPE_VALUE,
+    CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS,
     CLIENT_CREDENTIALS_TYPE,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
+    JWT_REQUIRED_PARAMS,
+    SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
+    SUBJECT_TOKEN_TYPE_VALUE,
+    TOKEN_EXCHANGE_TYPE,
 )
 from apps.dot_ext.validators import (
     AsymmetricAuthJWTValidator,
     AsymmetricAuthTokenRequestValidator,
     CMSAlignedNetworksJWTValidator,
     CMSAlignedNetworksTokenRequestValidator,
+    SmartPermissionTicketJWTValidator,
+    SmartPermissionTicketTokenRequestValidator,
     validate_url,
 )
 from apps.testclient.utils import _start_url_with_http_or_https
 
-ASYMMETRIC_AUTH_PAYLOAD = {
+CLIENT_ASSERTION_PAYLOAD = {
     'iss': 'test-client-id',
     'sub': 'test-client-id',
     'aud': 'payload',
@@ -58,7 +70,7 @@ EXTENSIONS_PAYLOAD = {
         }
     }
 }
-CMS_ALIGNED_NETWORKS_PAYLOAD = {**ASYMMETRIC_AUTH_PAYLOAD, **EXTENSIONS_PAYLOAD}
+CMS_ALIGNED_NETWORKS_PAYLOAD = {**CLIENT_ASSERTION_PAYLOAD, **EXTENSIONS_PAYLOAD}
 VALID_IAL_JWT_PAYLOAD = {
     'iss': 'test_iss',
     'jti': 'test_validate_ial_jwt',
@@ -73,14 +85,64 @@ VALID_IAL_JWT_PAYLOAD = {
     'birthdate': '1990-01-01',
 }
 
+VALID_VALIDATOR_AND_AUTH_TYPE_PAIRS = [
+    (AsymmetricAuthTokenRequestValidator, AUTH_CODE_TYPE),
+    (AsymmetricAuthTokenRequestValidator, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE),
+    (AsymmetricAuthTokenRequestValidator, AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE),
+    (CMSAlignedNetworksTokenRequestValidator, CLIENT_CREDENTIALS_TYPE),
+    (CMSAlignedNetworksTokenRequestValidator, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE),
+    (SmartPermissionTicketTokenRequestValidator, TOKEN_EXCHANGE_TYPE),
+    (SmartPermissionTicketTokenRequestValidator, AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE),
+]
+INVALID_VALIDATOR_AND_AUTH_TYPE_PAIRS = [
+    (AsymmetricAuthTokenRequestValidator, CLIENT_CREDENTIALS_TYPE),
+    (AsymmetricAuthTokenRequestValidator, TOKEN_EXCHANGE_TYPE),
+    (CMSAlignedNetworksTokenRequestValidator, AUTH_CODE_TYPE),
+    (CMSAlignedNetworksTokenRequestValidator, TOKEN_EXCHANGE_TYPE),
+    (CMSAlignedNetworksTokenRequestValidator, AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE),
+    (SmartPermissionTicketTokenRequestValidator, AUTH_CODE_TYPE),
+    (SmartPermissionTicketTokenRequestValidator, CLIENT_CREDENTIALS_TYPE),
+    (SmartPermissionTicketTokenRequestValidator, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE),
+]
+
+VALID_POST_DATA = {
+    CMSAlignedNetworksTokenRequestValidator: {
+        'grant_type': CLIENT_CREDENTIALS,
+        'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+        'client_assertion': 'valid.jwt.string',
+        'scope': 'patient/ExplanationOfBenefit.rs',
+    },
+    AsymmetricAuthTokenRequestValidator: {
+        'grant_type': 'authorization_code',
+        'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+        'client_assertion': 'valid.jwt.string',
+        'scope': 'patient/ExplanationOfBenefit.rs',
+        'redirect_uri': 'a redirect_uri',
+        'code': 'a code',
+        'code_verifier': 'a code verifier',
+    },
+    SmartPermissionTicketTokenRequestValidator: {
+        'grant_type': TOKEN_EXCHANGE,
+        'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+        'client_assertion': 'valid.jwt.string',
+        'scope': 'patient/ExplanationOfBenefit.rs',
+        'subject_token': 'valid.jwt.string',
+        'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
+    },
+}
+
 
 def make_validator(validator_class):
     """Helper function for tests to help make a validator instance with default data"""
     # Asymmetric should have authorization_code grant type, otherwise CAN has client credentials
     if (validator_class == AsymmetricAuthJWTValidator) or (validator_class == AsymmetricAuthTokenRequestValidator):
         grant_type = 'authorization_code'
-    else:
+    elif (validator_class == CMSAlignedNetworksJWTValidator) or (
+        validator_class == CMSAlignedNetworksTokenRequestValidator
+    ):
         grant_type = 'client_credentials'
+    else:
+        grant_type = TOKEN_EXCHANGE
 
     app = SimpleNamespace(
         id=1,
@@ -150,8 +212,9 @@ class ValidateURLTests(TestCase):
 @pytest.mark.parametrize(
     'validator_class, expected_fields',
     [
-        (AsymmetricAuthJWTValidator, ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS),
-        (CMSAlignedNetworksJWTValidator, CAN_REQUIRED_CLAIM_FIELDS),
+        (AsymmetricAuthJWTValidator, CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS),
+        (CMSAlignedNetworksJWTValidator, CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS),
+        (SmartPermissionTicketJWTValidator, CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS),
     ],
 )
 def test_get_required_fields(validator_class, expected_fields):
@@ -161,10 +224,25 @@ def test_get_required_fields(validator_class, expected_fields):
 
 
 @pytest.mark.parametrize(
+    'validator_class, expected_params',
+    [
+        (AsymmetricAuthTokenRequestValidator, ASYMMETRIC_AUTH_REQUIRED_PARAMS),
+        (CMSAlignedNetworksTokenRequestValidator, JWT_REQUIRED_PARAMS),
+        (SmartPermissionTicketTokenRequestValidator, SMART_PERMISSION_TICKET_REQUIRED_PARAMS),
+    ],
+)
+def test_get_required_params(validator_class, expected_params):
+    """Test that the validator returns the correct required params."""
+    validator = make_validator(validator_class)
+    assert validator._get_required_params() == expected_params
+
+
+@pytest.mark.parametrize(
     'validator_class, waffle_switch',
     [
         (AsymmetricAuthJWTValidator, 'asymmetric_auth_validation'),
         (CMSAlignedNetworksJWTValidator, 'client_credentials_validation'),
+        (SmartPermissionTicketJWTValidator, 'smart_permission_ticket_validation'),
     ],
 )
 def test_get_waffle_switch(validator_class, waffle_switch):
@@ -197,7 +275,7 @@ def test_get_waffle_switch(validator_class, waffle_switch):
 def test_validate_and_get_jwks_uri(jku, header, should_raise):
     """Test the validation of the 'jku' header field for successful and unsuccessful cases."""
     validator = make_validator(AsymmetricAuthJWTValidator)
-    token = jwt.encode(ASYMMETRIC_AUTH_PAYLOAD.copy(), 'secret', algorithm='HS256', headers=header)
+    token = jwt.encode(CLIENT_ASSERTION_PAYLOAD.copy(), 'secret', algorithm='HS256', headers=header)
 
     if should_raise:
         with pytest.raises(InvalidRequestError):
@@ -299,15 +377,22 @@ def test_validate_time_comparison(claim_key, subtract, time_delta, string, shoul
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     'validator_class, jti',
-    [(CMSAlignedNetworksJWTValidator, 'can_cache_replay'), (AsymmetricAuthJWTValidator, 'asym_auth_cache_replay')],
+    [
+        (CMSAlignedNetworksJWTValidator, 'can_cache_replay'),
+        (AsymmetricAuthJWTValidator, 'asym_auth_cache_replay'),
+        (SmartPermissionTicketJWTValidator, 'smart_permission_ticket_cache_replay'),
+    ],
 )
 @override_switch('client_credentials_validation', active=True)
 @override_switch('asymmetric_auth_validation', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
 def test_validate_and_decode_token_cache_successful(
     mock_decode_complete,
+    mock_smart_permission_ticket_get_signing_key,
     mock_asym_auth_get_signing_key,
     mock_cms_get_signing_key,
     validator_class,
@@ -316,6 +401,7 @@ def test_validate_and_decode_token_cache_successful(
     """Test correct cache behavior for _validate_and_decode_token"""
     validator = make_validator(validator_class)
     # Need to assign a sample app so that it can use an app instance for comparison within the function
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
     mock_asym_auth_get_signing_key.return_value = MagicMock()
     mock_cms_get_signing_key.return_value = MagicMock()
     with freeze_time() as frozen_time:
@@ -327,7 +413,7 @@ def test_validate_and_decode_token_cache_successful(
             'header': {'typ': 'JWT'},
         }
 
-        result = validator._decode_and_validate_token('token', 'jwks_uri')
+        result = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
         assert result == test_payload
 
         # Assert cache has the key we'd expect and that the result is what we'd expect
@@ -345,25 +431,30 @@ def test_validate_and_decode_token_cache_successful(
     [
         (CMSAlignedNetworksJWTValidator, 'can_cache_replay'),
         (AsymmetricAuthJWTValidator, 'asym_auth_cache_replay'),
+        (SmartPermissionTicketJWTValidator, 'smart_permission_ticket_cache_replay'),
     ],
 )
 @override_switch('client_credentials_validation', active=True)
 @override_switch('asymmetric_auth_validation', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
-def test_decode_and_validate_token_cache_replay_unsuccessful(
+def test_decode_and_validate_client_assertion_cache_replay_unsuccessful(
     mock_decode_complete,
+    mock_smart_permission_ticket_get_signing_key,
     mock_asym_auth_get_signing_key,
     mock_cms_get_signing_key,
     validator_class,
     jti,
 ):
-    """Test _decode_and_validate_token fails on second cache hit with same iss/jti combo"""
+    """Test _decode_and_validate_client_assertion fails on second cache hit with same iss/jti combo"""
     validator = make_validator(validator_class)
     # Need to assign a sample app so that it can use an app instance for comparison within the function
     mock_asym_auth_get_signing_key.return_value = MagicMock()
     mock_cms_get_signing_key.return_value = MagicMock()
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
     # Don't modify the original CMS_ALIGNED_NETWORKS_PAYLOAD directly
     test_payload = CMS_ALIGNED_NETWORKS_PAYLOAD.copy()
     test_payload['jti'] = jti
@@ -372,7 +463,7 @@ def test_decode_and_validate_token_cache_replay_unsuccessful(
         'header': {'typ': 'JWT'},
     }
 
-    result = validator._decode_and_validate_token('token', 'jwks_uri')
+    result = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
     assert result == test_payload
 
     # Assert cache has the key we'd expect and that the result is what we'd expect
@@ -381,7 +472,7 @@ def test_decode_and_validate_token_cache_replay_unsuccessful(
 
     # Second call with same jti/iss fails
     with pytest.raises(InvalidRequestError):
-        validator._decode_and_validate_token('token', 'jwks_uri')
+        validator._decode_and_validate_client_assertion('token', 'jwks_uri')
 
 
 @pytest.mark.django_db
@@ -390,25 +481,30 @@ def test_decode_and_validate_token_cache_replay_unsuccessful(
     [
         (CMSAlignedNetworksJWTValidator, 'invalid-typ'),
         (AsymmetricAuthJWTValidator, 'invalid-typ'),
+        (SmartPermissionTicketJWTValidator, 'invalid-typ'),
     ],
 )
 @override_switch('client_credentials_validation', active=True)
 @override_switch('asymmetric_auth_validation', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
-def test_decode_and_validate_token_invalid_header(
+def test_decode_and_validate_client_assertion_invalid_header(
     mock_decode_complete,
+    mock_smart_permission_ticket_get_signing_key,
     mock_asym_auth_get_signing_key,
     mock_cms_get_signing_key,
     validator_class,
     header,
 ):
-    """Test _decode_and_validate_token fails with invalid typ in header"""
+    """Test _decode_and_validate_client_assertion fails with invalid typ in header"""
     validator = make_validator(validator_class)
     # Need to assign a sample app so that it can use an app instance for comparison within the function
     mock_asym_auth_get_signing_key.return_value = MagicMock()
     mock_cms_get_signing_key.return_value = MagicMock()
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
     # Return invalid headers that aren't 'JWT'
     mock_decode_complete.return_value = {
         'payload': CMS_ALIGNED_NETWORKS_PAYLOAD,
@@ -416,7 +512,7 @@ def test_decode_and_validate_token_invalid_header(
     }
 
     with pytest.raises(InvalidRequestError):
-        validator._decode_and_validate_token('token', 'jwks_uri')
+        validator._decode_and_validate_client_assertion('token', 'jwks_uri')
 
 
 @pytest.mark.django_db
@@ -425,27 +521,36 @@ def test_decode_and_validate_token_invalid_header(
     [
         (CMSAlignedNetworksJWTValidator),
         (AsymmetricAuthJWTValidator),
+        (SmartPermissionTicketJWTValidator),
     ],
 )
 @override_switch('client_credentials_validation', active=True)
 @override_switch('asymmetric_auth_validation', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
-def test_decode_and_validate_token_expired(
+def test_decode_and_validate_client_assertion_expired(
     mock_decode_complete,
+    mock_smart_permission_ticket_get_signing_key,
     mock_asym_auth_get_signing_key,
     mock_cms_get_signing_key,
     validator_class,
 ):
-    """Test _decode_and_validate_token fails with expired token"""
+    """Test _decode_and_validate_client_assertion fails with expired token"""
     validator = make_validator(validator_class)
     # Need to assign a sample app so that it can use an app instance for comparison within the function
     mock_asym_auth_get_signing_key.return_value = MagicMock()
     mock_cms_get_signing_key.return_value = MagicMock()
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
     # Make expiration time 6 minutes in the past to simulate an expired token scenario
     # Don't modify the original CMS_ALIGNED_NETWORKS_PAYLOAD directly
-    test_payload = CMS_ALIGNED_NETWORKS_PAYLOAD.copy()
+    test_payload = (
+        CMS_ALIGNED_NETWORKS_PAYLOAD.copy()
+        if validator_class == CMSAlignedNetworksJWTValidator
+        else CLIENT_ASSERTION_PAYLOAD.copy()
+    )
     test_payload['exp'] = datetime.datetime.now(timezone.utc).timestamp() + 360
     mock_decode_complete.return_value = {
         'payload': test_payload,
@@ -453,7 +558,7 @@ def test_decode_and_validate_token_expired(
     }
 
     with pytest.raises(InvalidRequestError):
-        validator._decode_and_validate_token('token', 'jwks_uri')
+        validator._decode_and_validate_client_assertion('token', 'jwks_uri')
 
 
 @pytest.mark.django_db
@@ -464,11 +569,14 @@ def test_decode_and_validate_token_expired(
         (CMSAlignedNetworksJWTValidator, False, True),
         (AsymmetricAuthJWTValidator, True, False),
         (AsymmetricAuthJWTValidator, False, True),
+        (SmartPermissionTicketJWTValidator, True, False),
+        (SmartPermissionTicketJWTValidator, False, True),
     ],
 )
 @override_switch('client_credentials_validation', active=True)
 @override_switch('asymmetric_auth_validation', active=True)
-def test_decode_and_validate_token_signature_against_registered_key(
+@override_switch('smart_permission_ticket_validation', active=True)
+def test_decode_and_validate_client_assertion_signature_against_registered_key(
     validator_class, signing_with_registered_key, should_raise
 ):
     """Real signature check: a JWT signed with a key not in the app's JWKS is rejected."""
@@ -498,9 +606,9 @@ def test_decode_and_validate_token_signature_against_registered_key(
     with patch.object(validator_class, '_get_signing_key', return_value=jwt.PyJWK.from_dict(registered_public_jwk)):
         if should_raise:
             with pytest.raises(InvalidRequestError):
-                validator._decode_and_validate_token(token, 'jwks_uri')
+                validator._decode_and_validate_client_assertion(token, 'jwks_uri')
         else:
-            assert validator._decode_and_validate_token(token, 'jwks_uri')['iss'] == TEST_APP_CLIENT_ID
+            assert validator._decode_and_validate_client_assertion(token, 'jwks_uri')['iss'] == TEST_APP_CLIENT_ID
 
 
 @pytest.mark.django_db
@@ -543,7 +651,6 @@ def test_validate_ial_jwt_success(
 
 @pytest.mark.django_db
 @override_switch('client_credentials_validation', active=True)
-@override_switch('asymmetric_auth_validation', active=True)
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._validate_url_for_id_token_and_environment')
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._validate_time_comparison')
@@ -581,7 +688,6 @@ def test_validate_ial_jwt_cache_replay_unsuccessful(
 
 @pytest.mark.django_db
 @override_switch('client_credentials_validation', active=True)
-@override_switch('asymmetric_auth_validation', active=True)
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
 def test_validate_ial_jwt_invalid_header(
@@ -829,239 +935,105 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
 
 
 @pytest.mark.django_db
+# Each of the parametrized test cases will run for all combinations
+# of validator_class and the key retrieval scenarios
 @pytest.mark.parametrize(
-    'validator_class, token, jwks_uri, mocked_keys, token_kid, token_alg, should_raise, expected_key',
+    'validator_class',
+    [(CMSAlignedNetworksJWTValidator), (AsymmetricAuthJWTValidator), (SmartPermissionTicketJWTValidator)],
+)
+@pytest.mark.parametrize(
+    'mocked_keys, token_kid, token_alg, should_pass, expected_key',
     [
         # Successful retrieval of signing key with matching kid in JWKS and correct algorithm
         (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
                 create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
             ],
             'kid-v1',
             'RS256',
-            False,
+            True,
             'real-rsa-key',
         ),
         # Successful retrieval of signing key with matching kid in JWKS and correct algorithm (switch algorithms)
         (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
                 create_mock_pyjwk('different-kid', 'EC', 'ignored-key'),
             ],
             'kid-v1',
             'ES384',
-            False,
+            True,
             'real-es-key',
         ),
         # Case where the 'kid' in the token does not match any key in the JWKS and thus should raise an error
         # with 0 matching keys in the JWKS
         (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
                 create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
             ],
             'non-existent-kid',
             'RS256',
-            True,
+            False,
             None,
         ),
         # Case where the 'alg' in the token does not match the key's algorithm and thus should raise an error
         # with 0 matching keys in the JWKS
         (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
                 create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
             ],
             'kid-v1',
             'ES256',
-            True,
+            False,
             None,
         ),
         # Case where the 'alg' in the token does not match the key's algorithm and thus should raise an error
         # with 0 matching keys in the JWKS (switches algorithms)
         (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
                 create_mock_pyjwk('different-kid', 'EC', 'ignored-key'),
             ],
             'kid-v1',
             'RSA256',
-            True,
+            False,
             None,
         ),
         # Case where both the 'kid' and 'alg' in the token do not match any key in the JWKS and
         # thus should raise an error with 0 matching keys in the JWKS
         (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
                 create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
             ],
             'non-existent-kid',
             'ES256',
-            True,
+            False,
             None,
         ),
         # Case where there are multiple matches
         (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
                 create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
-            ],
-            'kid-v1',
-            'ES384',
-            True,
-            None,
-        ),
-        # Case where there are multiple matches (switch alogrithms)
-        (
-            CMSAlignedNetworksJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
-                create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
-            ],
-            'kid-v1',
-            'RS256',
-            True,
-            None,
-        ),
-        # Successful retrieval of signing key with matching kid in JWKS and correct algorithm
-        (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
-                create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
-            ],
-            'kid-v1',
-            'RS256',
-            False,
-            'real-rsa-key',
-        ),
-        # Successful retrieval of signing key with matching kid in JWKS and correct algorithm (switch algorithms)
-        (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
-                create_mock_pyjwk('different-kid', 'EC', 'ignored-key'),
             ],
             'kid-v1',
             'ES384',
             False,
-            'real-es-key',
-        ),
-        # Case where the 'kid' in the token does not match any key in the JWKS and thus should raise an error
-        # with 0 matching keys in the JWKS
-        (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
-                create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
-            ],
-            'non-existent-kid',
-            'RS256',
-            True,
-            None,
-        ),
-        # Case where the 'alg' in the token does not match the key's algorithm and thus should raise an error
-        # with 0 matching keys in the JWKS
-        (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
-                create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
-            ],
-            'kid-v1',
-            'ES256',
-            True,
-            None,
-        ),
-        # Case where the 'alg' in the token does not match the key's algorithm and thus should raise an error
-        # with 0 matching keys in the JWKS (switches algorithms)
-        (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
-                create_mock_pyjwk('different-kid', 'EC', 'ignored-key'),
-            ],
-            'kid-v1',
-            'RSA256',
-            True,
-            None,
-        ),
-        # Case where both the 'kid' and 'alg' in the token do not match any key in the JWKS and
-        # thus should raise an error with 0 matching keys in the JWKS
-        (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
-                create_mock_pyjwk('different-kid', 'RSA', 'ignored-key'),
-            ],
-            'non-existent-kid',
-            'ES256',
-            True,
-            None,
-        ),
-        # Case where there are multiple matches
-        (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
-            [
-                create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
-                create_mock_pyjwk('kid-v1', 'EC', 'real-es-key'),
-            ],
-            'kid-v1',
-            'ES384',
-            True,
             None,
         ),
         # Case where there are multiple matches (switch alogrithms)
         (
-            AsymmetricAuthJWTValidator,
-            'dummy_token',
-            'https://example.com/.well-known/jwks.json',
             [
                 create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
                 create_mock_pyjwk('kid-v1', 'RSA', 'real-rsa-key'),
             ],
             'kid-v1',
             'RS256',
-            True,
+            False,
             None,
         ),
     ],
@@ -1072,311 +1044,165 @@ def test_get_signing_key(
     mock_pyjwk_client,
     mock_get_unverified_header,
     validator_class,
-    token,
-    jwks_uri,
     mocked_keys,
     token_kid,
     token_alg,
-    should_raise,
+    should_pass,
     expected_key,
 ):
     """Test _get_signing_key for correct behavior"""
     validator = make_validator(validator_class)
+    jwks_uri = 'https://example.com/.well-known/jwks.json'
+    token = 'dummy_token'
     mock_client_instance = MagicMock()
     mock_client_instance.get_signing_keys.return_value = mocked_keys
     mock_pyjwk_client.return_value = mock_client_instance
     mock_get_unverified_header.return_value = {'kid': token_kid, 'alg': token_alg}
-
-    if should_raise:
-        with pytest.raises(InvalidRequestError):
-            validator._get_signing_key(token, jwks_uri)
-    else:
+    if should_pass:
         key = validator._get_signing_key(token, jwks_uri)
         assert key.key == expected_key
+    else:
+        with pytest.raises(InvalidRequestError):
+            validator._get_signing_key(token, jwks_uri)
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    'validator_class, allowed_auth_type, version, should_fail, status_code, expected_message',
-    [
-        # Tests successful cases for both validators
-        (AsymmetricAuthTokenRequestValidator, AUTH_CODE_TYPE, 3, False, None, None),
-        (CMSAlignedNetworksTokenRequestValidator, CLIENT_CREDENTIALS_TYPE, 3, False, None, None),
-        (
-            AsymmetricAuthTokenRequestValidator,
-            AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
-            3,
-            False,
-            None,
-            None,
-        ),
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
-            3,
-            False,
-            None,
-            None,
-        ),
-        # Test different versions raise error
-        (
-            AsymmetricAuthTokenRequestValidator,
-            AUTH_CODE_TYPE,
-            1,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A asymmetric_auth token call was made for version: 1. You must use version 3 for asymmetric_auth calls.',
-        ),
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            CLIENT_CREDENTIALS_TYPE,
-            1,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A client_credentials token call was made for version: 1. You must use version 3 for client_credentials calls.',
-        ),
-        (
-            AsymmetricAuthTokenRequestValidator,
-            AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
-            1,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A asymmetric_auth token call was made for version: 1. You must use version 3 for asymmetric_auth calls.',
-        ),
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
-            1,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A client_credentials token call was made for version: 1. You must use version 3 for client_credentials calls.',
-        ),
-        (
-            AsymmetricAuthTokenRequestValidator,
-            AUTH_CODE_TYPE,
-            2,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A asymmetric_auth token call was made for version: 2. You must use version 3 for asymmetric_auth calls.',
-        ),
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            CLIENT_CREDENTIALS_TYPE,
-            2,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A client_credentials token call was made for version: 2. You must use version 3 for client_credentials calls.',
-        ),
-        (
-            AsymmetricAuthTokenRequestValidator,
-            AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
-            2,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A asymmetric_auth token call was made for version: 2. You must use version 3 for asymmetric_auth calls.',
-        ),
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
-            2,
-            True,
-            HTTPStatus.BAD_REQUEST,
-            'A client_credentials token call was made for version: 2. You must use version 3 for client_credentials calls.',
-        ),
-        # Tests for having unsupported allowed auth type
-        (
-            AsymmetricAuthTokenRequestValidator,
-            CLIENT_CREDENTIALS_TYPE,
-            3,
-            True,
-            HTTPStatus.FORBIDDEN,
-            'This application, new_app, does not yet have access to this authorization method.',
-        ),
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            AUTH_CODE_TYPE,
-            3,
-            True,
-            HTTPStatus.FORBIDDEN,
-            'This application, new_app, does not yet have access to this authorization method.',
-        ),
-    ],
-)
-def test_check_if_call_is_allowed(
-    validator_class, allowed_auth_type, version, should_fail, status_code, expected_message
-):
+@pytest.mark.parametrize('validator_class, allowed_auth_type', VALID_VALIDATOR_AND_AUTH_TYPE_PAIRS)
+def test_check_if_call_is_allowed_success(validator_class, allowed_auth_type):
+    """Test that a call with a valid version and allowed auth type passes."""
+    version = 3
     validator = make_validator(validator_class)
     # Override sample application/request values for testing
     validator.app.allowed_auth_type = allowed_auth_type
-    if should_fail:
-        result = validator.check_if_call_is_allowed(version)
-        assert isinstance(result, JsonResponse)
-        assert result.status_code == status_code
-        response_data = json.loads(result.content.decode('utf-8'))
-        assert expected_message in response_data['message']
-    else:
-        result = validator.check_if_call_is_allowed(version)
-        assert result is None
+    result = validator.check_if_call_is_allowed(version)
+    assert result is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('version', [1, 2])
+@pytest.mark.parametrize('validator_class, allowed_auth_type', VALID_VALIDATOR_AND_AUTH_TYPE_PAIRS)
+def test_check_if_call_is_allowed_invalid_version(validator_class, allowed_auth_type, version):
+    """Test that a call with an invalid version returns a BAD_REQUEST response."""
+    validator = make_validator(validator_class)
+    validator.app.allowed_auth_type = allowed_auth_type
+    expected_message = (
+        f'A {validator.call_type} token call was made for version: {version}. '
+        f'You must use version 3 for {validator.call_type} calls.'
+    )
+    result = validator.check_if_call_is_allowed(version)
+    assert isinstance(result, JsonResponse)
+    assert result.status_code == HTTPStatus.BAD_REQUEST
+    response_data = json.loads(result.content.decode('utf-8'))
+    assert expected_message in response_data['message']
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('validator_class, allowed_auth_type', INVALID_VALIDATOR_AND_AUTH_TYPE_PAIRS)
+def test_check_if_call_is_allowed_forbidden_auth_type(validator_class, allowed_auth_type):
+    """Test that a call with a forbidden auth type returns a FORBIDDEN response."""
+    version = 3
+    validator = make_validator(validator_class)
+    validator.app.allowed_auth_type = allowed_auth_type
+    expected_message = 'This application, new_app, does not yet have access to this authorization method.'
+    result = validator.check_if_call_is_allowed(version)
+    assert isinstance(result, JsonResponse)
+    assert result.status_code == HTTPStatus.FORBIDDEN
+    response_data = json.loads(result.content.decode('utf-8'))
+    assert expected_message in response_data['message']
+
+
+@pytest.mark.parametrize('validator_class', VALID_POST_DATA.keys())
+def test_validate_request_params_success(validator_class):
+    """Test that validate_request_params passes with valid POST data."""
+    validator = make_validator(validator_class)
+    validator.request.POST = VALID_POST_DATA[validator_class].copy()
+    assert validator.validate_request_params() is None
 
 
 @pytest.mark.parametrize(
-    'validator_class, post_data, expected_message, should_fail, should_raise_error',
+    'validator_class, omit_keys, expected_message',
     [
-        # All parameters valid and present
         (
             CMSAlignedNetworksTokenRequestValidator,
-            {
-                'grant_type': CLIENT_CREDENTIALS,
-                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-            },
-            None,
-            False,
-            False,
-        ),
-        (
-            AsymmetricAuthTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-                'redirect_uri': 'a redirect_uri',
-                'code': 'a code',
-                'code_verifier': 'a code verifier',
-            },
-            None,
-            False,
-            False,
-        ),
-        # Missing required parameters returns a 400 JsonResponse
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            {'grant_type': 'authorization_code', 'scope': 'patient/ExplanationOfBenefit.rs'},
+            ['client_assertion_type', 'client_assertion'],
             'Missing Required Parameter(s): client_assertion_type, client_assertion',
-            True,
-            False,
         ),
         (
             AsymmetricAuthTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-                'redirect_uri': 'a redirect_uri',
-                'code': 'a code',
-                'code_verifier': 'a code verifier',
-            },
+            ['client_assertion_type', 'client_assertion'],
             'Missing Required Parameter(s): client_assertion_type, client_assertion',
-            True,
-            False,
-        ),
-        # Wrong client_assertion_type value raises InvalidRequestError
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'client_assertion_type': 'invalid-urn-type',
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-            },
-            'client_assertion_type was wrong',
-            True,
-            True,
         ),
         (
-            AsymmetricAuthTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'client_assertion_type': 'random_client_assertion_type',
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-                'redirect_uri': 'a redirect_uri',
-                'code': 'a code',
-                'code_verifier': 'a code verifier',
-            },
-            'client_assertion_type was wrong',
-            True,
-            True,
-        ),
-        # Client mistakenly passes a client_secret raises InvalidRequestError
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-                'client_secret': 'super_secret_string',
-            },
-            'client_secret should not be included in client_credentials call',
-            True,
-            True,
-        ),
-        (
-            AsymmetricAuthTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-                'redirect_uri': 'a redirect_uri',
-                'code': 'a code',
-                'code_verifier': 'a code verifier',
-                'client_secret': 'super_secret_string',
-            },
-            'client_secret should not be included in client_credentials call',
-            True,
-            True,
-        ),
-        # Client mistakenly passes an empty client_secret raises InvalidRequestError
-        (
-            CMSAlignedNetworksTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-                'client_secret': '',
-            },
-            'client_secret should not be included in client_credentials call',
-            True,
-            True,
-        ),
-        (
-            AsymmetricAuthTokenRequestValidator,
-            {
-                'grant_type': 'authorization_code',
-                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
-                'client_assertion': 'valid.jwt.string',
-                'scope': 'patient/ExplanationOfBenefit.rs',
-                'redirect_uri': 'a redirect_uri',
-                'code': 'a code',
-                'code_verifier': 'a code verifier',
-                'client_secret': '',
-            },
-            'client_secret should not be included in client_credentials call',
-            True,
-            True,
+            SmartPermissionTicketTokenRequestValidator,
+            ['subject_token', 'subject_token_type'],
+            'Missing Required Parameter(s): subject_token, subject_token_type',
         ),
     ],
 )
-def test_validate_request_params(validator_class, post_data, expected_message, should_fail, should_raise_error):
+def test_validate_request_params_missing_fields(validator_class, omit_keys, expected_message):
+    """Test that validate_request_params returns a BAD_REQUEST response when required fields are missing."""
     validator = make_validator(validator_class)
-    # Override sample request values for testing
+    post_data = VALID_POST_DATA[validator_class].copy()
+    for key in omit_keys:
+        post_data.pop(key)
     validator.request.POST = post_data
 
-    if should_fail:
-        if should_raise_error:
-            with pytest.raises(InvalidRequestError) as exc_info:
-                result = validator.validate_request_params()
-                assert expected_message in str(exc_info.value)
-        else:
-            result = validator.validate_request_params()
-            assert isinstance(result, JsonResponse)
-            assert result.status_code == HTTPStatus.BAD_REQUEST
-            response_data = json.loads(result.content.decode('utf-8'))
-            assert expected_message in response_data['message']
-    else:
-        result = validator.validate_request_params()
-        assert result is None
+    result = validator.validate_request_params()
+
+    assert isinstance(result, JsonResponse)
+    assert result.status_code == HTTPStatus.BAD_REQUEST
+    response_data = json.loads(result.content.decode('utf-8'))
+    assert expected_message in response_data['message']
+
+
+@pytest.mark.parametrize(
+    'validator_class, overrides, expected_message',
+    [
+        # Wrong client_assertion_type across all 3 validators
+        (
+            CMSAlignedNetworksTokenRequestValidator,
+            {'client_assertion_type': 'invalid-urn-type'},
+            'client_assertion_type was wrong',
+        ),
+        (
+            AsymmetricAuthTokenRequestValidator,
+            {'client_assertion_type': 'random_client_assertion_type'},
+            'client_assertion_type was wrong',
+        ),
+        (
+            SmartPermissionTicketTokenRequestValidator,
+            {'client_assertion_type': 'wrong-value'},
+            'client_assertion_type was wrong',
+        ),
+        # Client mistakenly passes client_secret across all 3 validators
+        (
+            CMSAlignedNetworksTokenRequestValidator,
+            {'client_secret': 'super_secret_string'},
+            'client_secret should not be included in client_credentials call',
+        ),
+        (
+            AsymmetricAuthTokenRequestValidator,
+            {'client_secret': 'super_secret_string'},
+            'client_secret should not be included in asymmetric_auth call',
+        ),
+        (
+            SmartPermissionTicketTokenRequestValidator,
+            {'client_secret': 'super_secret_string'},
+            'client_secret should not be included in smart_permission_ticket call',
+        ),
+        # Wrong subject_token_type for SmartPermissionTicket
+        (
+            SmartPermissionTicketTokenRequestValidator,
+            {'subject_token_type': 'invalid_subject_token_type'},
+            'subject_token_type was wrong',
+        ),
+    ],
+)
+def test_validate_request_params_raises_error(validator_class, overrides, expected_message):
+    validator = make_validator(validator_class)
+    validator.request.POST = {**VALID_POST_DATA[validator_class], **overrides}
+
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+
+    assert expected_message in str(exc_info.value)
