@@ -36,17 +36,26 @@ mock_request.session = {'version': 2}
 
 def search_fhir_id_by_identifier_side_effect(search_identifier, request, version) -> str:
     # Would try to retrieve these values via os envvars, but not sure what those look like in the jenkins pipeline
-    request.session['beneficiary_date_of_birth'] = '1960-01-01'
-    request.session['beneficiary_first_name'] = 'Test'
-    request.session['beneficiary_last_name'] = 'User'
+    # request.session['beneficiary_date_of_birth'] = '1960-01-01'
+    # request.session['beneficiary_first_name'] = 'Test'
+    # request.session['beneficiary_last_name'] = 'User'
+    result = {
+        'beneficiary_date_of_birth': '1960-01-01',
+        'beneficiary_first_name': 'Test',
+        'beneficiary_last_name': 'User',
+        'fhir_id': '-20140000008325',
+    }
 
     if version == Versions.V1:
-        return '-20140000008325'
+        result['fhir_id'] = '-20140000008325'
+        return result
     elif version == Versions.V2:
-        return '-20140000008325'
+        result['fhir_id'] = '-20140000008325'
+        return result
     elif version == Versions.V3:
-        return '-30250000008325'
-    return '-20140000008325'
+        result['fhir_id'] = '-30250000008325'
+        return result
+    return result
 
 
 def match_fhir_id_side_effect_fail_v3(
@@ -403,7 +412,18 @@ class BeneficiaryLoginTest(TestCase):
 
     @patch(
         'apps.mymedicare_cb.models.match_fhir_id',
-        return_value=(MatchFhirIdResult(fhir_id='-20000000002346', lookup_type=MatchFhirIdLookupType.MBI)),
+        return_value=(
+            MatchFhirIdResult(
+                fhir_id='-20000000002346',
+                search_result={
+                    'beneficiary_date_of_birth': '1960-01-01',
+                    'beneficiary_first_name': 'Test',
+                    'beneficiary_last_name': 'User',
+                    'fhir_id': '-20140000008325',
+                },
+                lookup_type=MatchFhirIdLookupType.MBI,
+            )
+        ),
     )
     @patch('apps.fhir.bluebutton.models.ArchivedCrosswalk.create')
     def test_user_mbi_updated_from_null(self, mock_archive, mock_match_fhir) -> None:
@@ -436,7 +456,18 @@ class BeneficiaryLoginTest(TestCase):
 
     @patch(
         'apps.mymedicare_cb.models.match_fhir_id',
-        return_value=(MatchFhirIdResult(fhir_id='-20000000002346', lookup_type=MatchFhirIdLookupType.MBI)),
+        return_value=(
+            MatchFhirIdResult(
+                fhir_id='-20000000002346',
+                search_result={
+                    'beneficiary_date_of_birth': '1960-01-01',
+                    'beneficiary_first_name': 'Test',
+                    'beneficiary_last_name': 'User',
+                    'fhir_id': '-20140000008325',
+                },
+                lookup_type=MatchFhirIdLookupType.MBI,
+            )
+        ),
     )
     @patch('apps.fhir.bluebutton.models.ArchivedCrosswalk.create')
     def test_user_mbi_updated_from_different_value(self, mock_archive, mock_match_fhir) -> None:

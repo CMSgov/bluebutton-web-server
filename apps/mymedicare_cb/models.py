@@ -94,12 +94,17 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
     bfd_fhir_id_v2 = versioned_match_fhir_id_results[Versions.V2].fhir_id
     bfd_fhir_id_v3 = versioned_match_fhir_id_results[Versions.V3].fhir_id
 
-    bfd_beneficiary_date_of_birth = request.session.get('beneficiary_date_of_birth')
-    # Convert the DOB to a date object so the comparison to the DB DOB value in
-    # mymedicare_cb/models.py/__get_and_update_user can be performed
-    bfd_beneficiary_date_of_birth = date.fromisoformat(bfd_beneficiary_date_of_birth)
-    bfd_beneficiary_first_name = request.session.get('beneficiary_first_name')
-    bfd_beneficiary_last_name = request.session.get('beneficiary_last_name')
+    bfd_beneficiary_date_of_birth = versioned_match_fhir_id_results[Versions.V3].search_result.get(
+        'beneficiary_date_of_birth'
+    )
+    # If there is a DOB value, convert to a date object so it can be compared to the database DOB value
+    if bfd_beneficiary_date_of_birth:
+        bfd_beneficiary_date_of_birth = date.fromisoformat(bfd_beneficiary_date_of_birth)
+
+    bfd_beneficiary_first_name = versioned_match_fhir_id_results[Versions.V3].search_result.get(
+        'beneficiary_first_name'
+    )
+    bfd_beneficiary_last_name = versioned_match_fhir_id_results[Versions.V3].search_result.get('beneficiary_last_name')
 
     # Because we still get v1 authorize and refresh token calls, we can't assume
     # that the version for the request will be 2 or 3. If the call is not for v2 or v3
@@ -146,8 +151,10 @@ def __get_and_update_user(mbi, user_id, hicn_hash, request, auth_type, slsx_clie
 
         update_beneficiary_demographic_data = False
         if (
-            bfd_beneficiary_date_of_birth is not None
-            and user.crosswalk.date_of_birth != bfd_beneficiary_date_of_birth
+            (
+                bfd_beneficiary_date_of_birth is not None
+                and user.crosswalk.date_of_birth != bfd_beneficiary_date_of_birth
+            )
             or (bfd_beneficiary_first_name is not None and user.first_name != bfd_beneficiary_first_name)
             or (bfd_beneficiary_last_name is not None and user.last_name != bfd_beneficiary_last_name)
         ):

@@ -113,15 +113,20 @@ def search_fhir_id_by_identifier(search_identifier, request=None, version=Versio
             request.session['beneficiary_name'] = beneficiary_name
             beneficiary_date_of_birth = get_date_of_birth_from_patient_response(backend_data)
             beneficiary_first_name, beneficiary_last_name = get_patient_first_and_last_name(backend_data)
-            request.session['beneficiary_date_of_birth'] = beneficiary_date_of_birth
-            request.session['beneficiary_first_name'] = beneficiary_first_name
-            request.session['beneficiary_last_name'] = beneficiary_last_name
+
+            # Instantiate the result dictionary with the BFD demographic info
+            result = {
+                'beneficiary_date_of_birth': beneficiary_date_of_birth,
+                'beneficiary_first_name': beneficiary_first_name,
+                'beneficiary_last_name': beneficiary_last_name,
+            }
 
             # Parse and validate backend_data (bundle of patients) response.
             fhir_id, err_detail = _validate_patient_search_result(backend_data)
+            result['fhir_id'] = fhir_id
             if err_detail is not None:
                 raise UpstreamServerException(err_detail)
-            return fhir_id
+            return result
         except requests.exceptions.HTTPError as e:
             raise UpstreamServerException(e)
         except requests.exceptions.SSLError as e:
@@ -150,6 +155,7 @@ class MatchFhirIdResult(NamedTuple):
     """Result of attempting to match a FHIR ID"""
 
     fhir_id: Optional[str] = None
+    search_result: Optional[dict] = {}
     lookup_type: MatchFhirIdLookupType = MatchFhirIdLookupType.MBI
     error: Optional[str] = None
     error_type: Optional[MatchFhirIdErrorType] = None  # 'upstream', 'not_found', etc.
@@ -192,7 +198,7 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
     # Perform primary lookup using MBI
     if mbi:
         try:
-            fhir_id = search_fhir_id_by_identifier_mbi(mbi, request, version)
+            search_result = search_fhir_id_by_identifier_mbi(mbi, request, version)
         except UpstreamServerException as err:
             log_match_fhir_id(request, version, None, hicn_hash, False, 'M', str(err))
             # Don't return a 404 because retrying later will not fix this.
@@ -200,10 +206,14 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
                 error=str(err.detail), error_type=MatchFhirIdErrorType.UPSTREAM, lookup_type=MatchFhirIdLookupType.MBI
             )
 
-        if fhir_id:
+        if search_result.get('fhir_id'):
             # Found beneficiary!
-            log_match_fhir_id(request, version, fhir_id, hicn_hash, True, 'M', 'FOUND beneficiary via user_mbi')
-            return MatchFhirIdResult(fhir_id=fhir_id, lookup_type=MatchFhirIdLookupType.MBI)
+            log_match_fhir_id(
+                request, version, search_result.get('fhir_id'), hicn_hash, True, 'M', 'FOUND beneficiary via user_mbi'
+            )
+            return MatchFhirIdResult(
+                search_result=search_result, fhir_id=search_result.get('fhir_id'), lookup_type=MatchFhirIdLookupType.MBI
+            )
 
     # Perform secondary lookup using HICN_HASH
     # WE CANNOT DO A HICN HASH LOOKUP FOR V3, but there are tests that rely on a null MBI
@@ -212,7 +222,7 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
     # if version in [Versions.V1, Versions.V2] and hicn_hash:
     if hicn_hash and version != Versions.V3:
         try:
-            fhir_id = search_fhir_id_by_identifier_hicn_hash(hicn_hash, request, version)
+            search_result = search_fhir_id_by_identifier_hicn_hash(hicn_hash, request, version)
         except UpstreamServerException as err:
             log_match_fhir_id(request, version, None, hicn_hash, False, 'H', str(err))
             return MatchFhirIdResult(
@@ -221,9 +231,15 @@ def match_fhir_id(mbi, hicn_hash, request=None, version=Versions.NOT_AN_API_VERS
                 lookup_type=MatchFhirIdLookupType.HICN_HASH,
             )
 
-        if fhir_id:
-            log_match_fhir_id(request, version, fhir_id, hicn_hash, True, 'H', 'FOUND beneficiary via hicn_hash')
-            return MatchFhirIdResult(fhir_id=fhir_id, lookup_type=MatchFhirIdLookupType.HICN_HASH)
+        if search_result.get('fhir_id'):
+            log_match_fhir_id(
+                request, version, search_result.get('fhir_id'), hicn_hash, True, 'H', 'FOUND beneficiary via hicn_hash'
+            )
+            return MatchFhirIdResult(
+                search_result=search_result,
+                fhir_id=search_result.get('fhir_id'),
+                lookup_type=MatchFhirIdLookupType.HICN_HASH,
+            )
 
     log_match_fhir_id(request, version, None, hicn_hash, False, None, 'FHIR ID NOT FOUND for both mbi and hicn_hash')
     return MatchFhirIdResult(
