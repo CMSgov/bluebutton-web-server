@@ -38,7 +38,6 @@ from apps.dot_ext.constants import (
     CLIENT_CREDENTIALS_TYPE,
     JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES,
     JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE,
-    TOKEN_EXCHANGE_SUPPORTED_TYPES,
     TOKEN_EXCHANGE_TYPE,
 )
 
@@ -274,9 +273,6 @@ class Application(AbstractApplication):
             allowed.append(self.GRANT_CLIENT_CREDENTIALS)
         if self.allowed_auth_type in AUTH_CODE_SUPPORTED_TYPES:
             allowed.append(self.GRANT_AUTHORIZATION_CODE)
-        if self.allowed_auth_type in TOKEN_EXCHANGE_SUPPORTED_TYPES:
-            # Django OAuth Toolkit does not have a built-in constant for TOKEN_EXCHANGE grant type
-            allowed.append(TOKEN_EXCHANGE)
         return any(gt in grant_types for gt in allowed)
 
     def get_absolute_url(self):
