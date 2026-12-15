@@ -6,7 +6,6 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
-from waffle import switch_is_active
 
 from apps.accounts.forms import AccountSettingsForm, SignupForm
 from apps.accounts.models import UserProfile
@@ -57,8 +56,7 @@ def account_settings(request):
             up.organization_name = data['organization_name']
             up.save()
             messages.success(request, 'Your account settings have been updated.')
-            redirect_name = 'account_settings' if switch_is_active('enable_v1') else 'account_settings_v2'
-            return HttpResponseRedirect(reverse(redirect_name))
+            return HttpResponseRedirect(reverse('account_settings_v2'))
 
         else:
             # the form had errors
@@ -90,4 +88,4 @@ def activation_verify(request, activation_key):
 
 
 def pick_reverse_login():
-    return HttpResponseRedirect(reverse('login_v2'))
+    return HttpResponseRedirect(reverse('login'))
