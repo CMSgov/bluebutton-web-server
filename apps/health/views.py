@@ -72,5 +72,6 @@ class CheckDB(Check):
 
 
 class AlwaysFails(APIView):
-    with transaction.atomic():
-        ATestModel(field=None).save()
+    def get(self, request):
+        with transaction.atomic():
+            ATestModel(field=None).save()
