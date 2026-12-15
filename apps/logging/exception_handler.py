@@ -10,11 +10,10 @@ from apps.logging.sensitive_logging_filters import mask_erroring_database_rows
 
 
 def custom_exception_handler(exc, context):
-    print('custom DRF exception handler hit')
     response = exception_handler(exc, context)
 
     if response is None:
-        print('I found a None response to an exception')
+        return None
     else:
         return response
 
@@ -27,8 +26,6 @@ class ProcessExceptionMiddleware:
         return self.get_response(request)
 
     def process_exception(self, request, exception):
-        print('I hit an exception')
-
         if isinstance(exception, IntegrityError):
             s = io.StringIO()
             traceback.print_exception(exception, file=s)
