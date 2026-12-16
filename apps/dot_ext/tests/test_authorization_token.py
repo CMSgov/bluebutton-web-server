@@ -537,7 +537,6 @@ def test_authorization_code_grant_type_when_app_is_only_allowed_client_credentia
     basic_user,
     create_application,
     create_capability,
-    get_auth_code,
     client,
 ):
     """Purpose of this test is to show that if a call is made to the token endpoint, and the app has

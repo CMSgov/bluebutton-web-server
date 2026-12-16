@@ -2189,6 +2189,8 @@ def test_validate_symmetric_auth_client_secret(
         (TOKEN_EXCHANGE_TYPE, 'post'),
     ],
 )
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_fail_when_app_only_allowed_client_credentials_or_token_exchange(
     version, allowed_auth_type, http_method, basic_user, create_capability, create_application, client
