@@ -705,7 +705,6 @@ class TokenView(DotTokenView):
                 fhir_id_v2=None,
                 fhir_id_v3=fhir_id_v3,
                 user_id_type='M',
-                date_of_birth=None,
                 request=request,
                 user_type=USER_TYPE_ALIGNED_NETWORKS_BENEFICIARY,
             )
