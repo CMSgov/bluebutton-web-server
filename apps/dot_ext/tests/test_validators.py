@@ -942,7 +942,7 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
     [(CMSAlignedNetworksJWTValidator), (AsymmetricAuthJWTValidator), (SmartPermissionTicketJWTValidator)],
 )
 @pytest.mark.parametrize(
-    'mocked_keys, token_kid, token_alg, should_pass, expected_key',
+    'mocked_keys, token_kid, token_alg, expected_key',
     [
         # Successful retrieval of signing key with matching kid in JWKS and correct algorithm
         (
@@ -952,7 +952,6 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'kid-v1',
             'RS256',
-            True,
             'real-rsa-key',
         ),
         # Successful retrieval of signing key with matching kid in JWKS and correct algorithm (switch algorithms)
@@ -963,9 +962,43 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'kid-v1',
             'ES384',
-            True,
             'real-es-key',
         ),
+    ],
+)
+@patch('jwt.get_unverified_header')
+@patch('jwt.PyJWKClient')
+def test_get_signing_key_successful(
+    mock_pyjwk_client,
+    mock_get_unverified_header,
+    validator_class,
+    mocked_keys,
+    token_kid,
+    token_alg,
+    expected_key,
+):
+    """Test _get_signing_key for successful scenarios"""
+    validator = make_validator(validator_class)
+    jwks_uri = 'https://example.com/.well-known/jwks.json'
+    token = 'dummy_token'
+    mock_client_instance = MagicMock()
+    mock_client_instance.get_signing_keys.return_value = mocked_keys
+    mock_pyjwk_client.return_value = mock_client_instance
+    mock_get_unverified_header.return_value = {'kid': token_kid, 'alg': token_alg}
+    key = validator._get_signing_key(token, jwks_uri)
+    assert key.key == expected_key
+
+
+@pytest.mark.django_db
+# Each of the parametrized test cases will run for all combinations
+# of validator_class and the key retrieval scenarios
+@pytest.mark.parametrize(
+    'validator_class',
+    [(CMSAlignedNetworksJWTValidator), (AsymmetricAuthJWTValidator), (SmartPermissionTicketJWTValidator)],
+)
+@pytest.mark.parametrize(
+    'mocked_keys, token_kid, token_alg',
+    [
         # Case where the 'kid' in the token does not match any key in the JWKS and thus should raise an error
         # with 0 matching keys in the JWKS
         (
@@ -975,8 +1008,6 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'non-existent-kid',
             'RS256',
-            False,
-            None,
         ),
         # Case where the 'alg' in the token does not match the key's algorithm and thus should raise an error
         # with 0 matching keys in the JWKS
@@ -987,8 +1018,6 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'kid-v1',
             'ES256',
-            False,
-            None,
         ),
         # Case where the 'alg' in the token does not match the key's algorithm and thus should raise an error
         # with 0 matching keys in the JWKS (switches algorithms)
@@ -999,8 +1028,6 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'kid-v1',
             'RSA256',
-            False,
-            None,
         ),
         # Case where both the 'kid' and 'alg' in the token do not match any key in the JWKS and
         # thus should raise an error with 0 matching keys in the JWKS
@@ -1011,8 +1038,6 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'non-existent-kid',
             'ES256',
-            False,
-            None,
         ),
         # Case where there are multiple matches
         (
@@ -1022,8 +1047,6 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'kid-v1',
             'ES384',
-            False,
-            None,
         ),
         # Case where there are multiple matches (switch alogrithms)
         (
@@ -1033,24 +1056,20 @@ def test_parse_ial_into_parameter(mock_normalize, payload, mock_normalized_addre
             ],
             'kid-v1',
             'RS256',
-            False,
-            None,
         ),
     ],
 )
 @patch('jwt.get_unverified_header')
 @patch('jwt.PyJWKClient')
-def test_get_signing_key(
+def test_get_signing_key_failure(
     mock_pyjwk_client,
     mock_get_unverified_header,
     validator_class,
     mocked_keys,
     token_kid,
     token_alg,
-    should_pass,
-    expected_key,
 ):
-    """Test _get_signing_key for correct behavior"""
+    """Test _get_signing_key for failure scenarios"""
     validator = make_validator(validator_class)
     jwks_uri = 'https://example.com/.well-known/jwks.json'
     token = 'dummy_token'
@@ -1058,12 +1077,8 @@ def test_get_signing_key(
     mock_client_instance.get_signing_keys.return_value = mocked_keys
     mock_pyjwk_client.return_value = mock_client_instance
     mock_get_unverified_header.return_value = {'kid': token_kid, 'alg': token_alg}
-    if should_pass:
-        key = validator._get_signing_key(token, jwks_uri)
-        assert key.key == expected_key
-    else:
-        with pytest.raises(InvalidRequestError):
-            validator._get_signing_key(token, jwks_uri)
+    with pytest.raises(InvalidRequestError):
+        validator._get_signing_key(token, jwks_uri)
 
 
 @pytest.mark.django_db

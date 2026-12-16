@@ -735,7 +735,6 @@ def test_asymmetric_auth_flow_integration(
             },
             {'token_url': '/v3/o/token', 'subject_token': None},  # strips 'subject_token' from request_token_data
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'Missing Required Parameter(s): subject_token',
             },
@@ -752,7 +751,6 @@ def test_asymmetric_auth_flow_integration(
                 'subject_token_type': None,
             },  # strips 'subject_token_type' from request_token_data
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'Missing Required Parameter(s): subject_token_type',
             },
@@ -769,7 +767,6 @@ def test_asymmetric_auth_flow_integration(
                 'client_assertion_type': None,  # Strips client_assertion_type from token request data
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'Missing Required Parameter(s): client_assertion_type',
             },
@@ -786,7 +783,6 @@ def test_asymmetric_auth_flow_integration(
                 'scope': None,  # Strips scope from token request data
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'Missing Required Parameter(s): scope',
             },
@@ -806,7 +802,6 @@ def test_asymmetric_auth_flow_integration(
                 'client_id': TEST_APP_CLIENT_ID,
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'Missing Required Parameter(s): client_assertion',
             },
@@ -822,7 +817,6 @@ def test_asymmetric_auth_flow_integration(
                 'token_url': '/v2/o/token',  # Emulates calling version 2
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'A smart_permission_ticket token call was made for version: 2. You must use version 3 for smart_permission_ticket calls.',
             },
@@ -838,7 +832,6 @@ def test_asymmetric_auth_flow_integration(
                 'token_url': '/v1/o/token',  # Emulates calling version 1
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'A smart_permission_ticket token call was made for version: 1. You must use version 3 for smart_permission_ticket calls.',
             },
@@ -855,7 +848,6 @@ def test_asymmetric_auth_flow_integration(
                 'client_assertion_type': 'random_client_assertion_type',  # Emulates invalid assertion type
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'client_assertion_type was wrong',
             },
@@ -872,7 +864,6 @@ def test_asymmetric_auth_flow_integration(
                 'subject_token_type': 'random_subject_token_type',  # Emulates invalid subject token type
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'subject_token_type was wrong',
             },
@@ -889,7 +880,6 @@ def test_asymmetric_auth_flow_integration(
                 'client_secret': TEST_APP_CLIENT_SECRET,  # Emulates sending a secret along with asymmetric assertions
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.BAD_REQUEST,
                 'error_description': 'client_secret should not be included in smart_permission_ticket call',
             },
@@ -905,7 +895,6 @@ def test_asymmetric_auth_flow_integration(
                 'token_url': '/v3/o/token',
             },
             {
-                'should_pass': False,
                 'status_code': HTTPStatus.FORBIDDEN,
                 'error_description': FEATURE_DISABLED.format('Smart Permission Ticket'),
             },
@@ -915,7 +904,7 @@ def test_asymmetric_auth_flow_integration(
 )
 @override_switch('smart_permission_ticket_validation', active=True)
 @override_switch('v3_endpoints', active=True)
-def test_smart_permission_ticket_integration(
+def test_smart_permission_ticket_integration_test_failures(
     app_config,
     request_payload_overrides,
     expected,
@@ -940,8 +929,6 @@ def test_smart_permission_ticket_integration(
         client_id = TEST_APP_CLIENT_ID
         scope_name = EOB_SCOPE
         grant_type = TOKEN_EXCHANGE
-        # Needed to add this otherwise it would fail when looking up groups in a later method
-        Group.objects.create(name='BlueButton')
         # Set up basic user, capability, and application
         user = basic_user()
         eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
@@ -990,11 +977,5 @@ def test_smart_permission_ticket_integration(
         )
         access_token_response_json = access_token_response.json()
 
-        if expected['should_pass']:
-            assert 'access_token' in access_token_response_json, 'Access token missing from response'
-            assert 'refresh_token' in access_token_response_json, 'Refresh token missing from response'
-            scope = access_token_response_json.get('scope', '')
-            assert EOB_SCOPE in scope, f'Expected scope "{EOB_SCOPE}" to be in response scope "{scope}"'
-        else:
-            assert access_token_response.status_code == expected['status_code']
-            assert expected['error_description'] in access_token_response_json.values()
+        assert access_token_response.status_code == expected['status_code']
+        assert expected['error_description'] in access_token_response_json.values()

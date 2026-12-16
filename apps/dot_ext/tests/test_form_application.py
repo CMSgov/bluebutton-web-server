@@ -1161,10 +1161,9 @@ def test_minimum_required_fields_for_all_forms(
         (AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE, JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE),
         (TOKEN_EXCHANGE_TYPE, JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE),
         (AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE, JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE),
-        (AUTH_CODE_TYPE, None),
     ],
 )
-def test_empty_jwks_uri_validation_when_switch_active(
+def test_empty_jwks_uri_when_switch_active_fails_validation(
     app_form,
     allowed_auth_type,
     expected_error,
@@ -1183,11 +1182,37 @@ def test_empty_jwks_uri_validation_when_switch_active(
         form.is_valid()
         field_errors = form.errors.as_data().get('__all__', [])
 
-        if expected_error:
-            assert len(field_errors) == 1
-            assert expected_error in field_errors[0].message
+        assert len(field_errors) == 1
+        assert expected_error in field_errors[0].message
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('app_form', [CustomRegisterApplicationForm, CreateApplicationForm, EditApplicationForm])
+@pytest.mark.parametrize(
+    'allowed_auth_type',
+    [
+        (AUTH_CODE_TYPE, None),
+    ],
+)
+def test_empty_jwks_uri_when_switch_active_passes_validation(
+    app_form,
+    allowed_auth_type,
+    basic_user,
+):
+    """Ensure empty jwks_uri is accepted for auth types when switch is active."""
+    with override_switch('enable_jwt_sbx_settings', True):
+        user = basic_user(username='john', password='123456')
+        data = {'jwks_uri': '', 'allowed_auth_type': allowed_auth_type}
+        form_kwargs = {}
+        if app_form == CustomRegisterApplicationForm:
+            form = app_form(user, data, **form_kwargs)
         else:
-            assert len(field_errors) == 0
+            form = app_form(data, **form_kwargs)
+
+        form.is_valid()
+        field_errors = form.errors.as_data().get('__all__', [])
+
+        assert len(field_errors) == 0
 
 
 @pytest.mark.django_db

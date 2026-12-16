@@ -91,81 +91,6 @@ class TestAuthorizeTokenEndpoint(BaseApiTest):
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert response.json()['message'] == APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED.format(application.name)
 
-    @override_switch('v3_endpoints', active=True)
-    def test_authorization_code_grant_type_when_app_is_only_allowed_client_credentials_or_token_exchange(
-        self,
-    ):
-        """Purpose of this test is to show that if a call is made to the token endpoint, and the app has
-        allowed_auth_type of CLIENT_CREDENTIALS or TOKEN_EXCHANGE, and the grant_type is not client_credentials, that a 403 error
-        with a specific message will be returned
-        """
-        redirect_uri = 'com.custom.bluebutton://example.it'
-        # create a user
-        self._create_user('anna', '123456')
-        capability_a = self._create_capability('Capability A', [])
-        capability_b = self._create_capability('Capability B', [])
-        # create an application and add capabilities
-        application = self._create_application(
-            'an app',
-            grant_type=Application.GRANT_AUTHORIZATION_CODE,
-            client_type=Application.CLIENT_PUBLIC,
-            redirect_uris=redirect_uri,
-        )
-        application.scope.add(capability_a, capability_b)
-        application.jwks_uri = 'https://test.com'
-        application.allowed_auth_type = AUTH_CODE_TYPE  # need to set this to be able to generate auth code initially
-        application.save()
-        # user logs in
-        request = HttpRequest()
-        self.client.login(request=request, username='anna', password='123456')
-
-        code_challenge = 'sZrievZsrYqxdnu2NVD603EiYBM18CuzZpwB-pOSZjo'
-
-        payload = {
-            'client_id': application.client_id,
-            'response_type': 'code',
-            'redirect_uri': redirect_uri,
-            'code_challenge': code_challenge,
-            'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
-        }
-        response = self.client.get('/v3/o/authorize', data=payload)
-        # post the authorization form with only one scope selected
-        payload = {
-            'client_id': application.client_id,
-            'response_type': 'code',
-            'redirect_uri': redirect_uri,
-            'scope': ['capability-a'],
-            'expires_in': 86400,
-            'allow': True,
-            'state': '0123456789abcdef',
-            'code_challenge': code_challenge,
-            'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
-        }
-        response = self.client.post(response['Location'], data=payload, secure=True)
-
-        self.assertEqual(response.status_code, HTTPStatus.FOUND)
-        query_dict = parse_qs(urlparse(response['Location']).query)
-        authorization_code = query_dict.pop('code')
-        token_request_data = {
-            'grant_type': 'authorization_code',
-            'code': authorization_code,
-            'redirect_uri': redirect_uri,
-            'client_id': application.client_id,
-        }
-        body = urlencode(token_request_data)
-
-        for allowed_auth_type in (CLIENT_CREDENTIALS_TYPE, TOKEN_EXCHANGE_TYPE):
-            application.allowed_auth_type = allowed_auth_type  # update to disable auth code based token
-            application.save()
-
-            response = self.client.post(
-                f'/v{Versions.V3}/o/token/',
-                data=body,
-                content_type='application/x-www-form-urlencoded',
-            )
-            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
-            assert response.json()['message'] == (UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(application.name))
-
     def test_retrieve_prior_include_samhsa_and_part_d_eob_only_values_non_refresh_token_grant_type(self) -> None:
         """The _retrieve_prior_include_samhsa_and_part_d_eob_only_values will always return a value of True for
         include_samhsa, and whatever is passed for app.part_d_eob_only if the grant_type is authorization_code,
@@ -601,3 +526,86 @@ def test_client_credentials_returns_patient_match_not_found_401_integration(
     )
     assert response.status_code == HTTPStatus.UNAUTHORIZED
     assert response.json()['message'] == PATIENT_DATA_CANNOT_BE_FOUND
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('allowed_auth_type', (CLIENT_CREDENTIALS_TYPE, TOKEN_EXCHANGE_TYPE))
+@override_switch('v3_endpoints', active=True)
+def test_authorization_code_grant_type_when_app_is_only_allowed_client_credentials_or_token_exchange(
+    allowed_auth_type,
+    basic_user,
+    create_application,
+    create_capability,
+    get_auth_code,
+    client,
+):
+    """Purpose of this test is to show that if a call is made to the token endpoint, and the app has
+    allowed_auth_type of CLIENT_CREDENTIALS or TOKEN_EXCHANGE, and the grant_type is not client_credentials or token_exchange, that a 403 error
+    with a specific message will be returned
+    """
+    redirect_uri = 'com.custom.bluebutton://example.it'
+    # create a user
+    basic_user('john', '123456')
+    eob_capability = create_capability(EOB_SCOPE, [['GET', '/v/fhir/ExplanationOfBenefit[/]?$']])
+    # create an application and add capabilities
+    application = create_application(
+        'an app',
+        grant_type=Application.GRANT_AUTHORIZATION_CODE,
+        client_type=Application.CLIENT_PUBLIC,
+        redirect_uris=redirect_uri,
+        capability=eob_capability,
+    )
+    application.jwks_uri = 'https://test.com'
+    application.allowed_auth_type = AUTH_CODE_TYPE  # need to set this to be able to generate auth code initially
+    application.save()
+
+    # code = get_auth_code(client_id=application.client_id, scope_name='capability-a')
+    # user logs in
+    request = HttpRequest()
+    client.login(request=request, username='john', password='123456')
+
+    code_challenge = 'sZrievZsrYqxdnu2NVD603EiYBM18CuzZpwB-pOSZjo'
+
+    payload = {
+        'client_id': application.client_id,
+        'response_type': 'code',
+        'redirect_uri': redirect_uri,
+        'code_challenge': code_challenge,
+        'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
+    }
+    response = client.get('/v3/o/authorize', data=payload)
+    # post the authorization form with only one scope selected
+    payload = {
+        'client_id': application.client_id,
+        'response_type': 'code',
+        'redirect_uri': redirect_uri,
+        'scope': [EOB_SCOPE],
+        'expires_in': 86400,
+        'allow': True,
+        'state': '0123456789abcdef',
+        'code_challenge': code_challenge,
+        'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
+    }
+    response = client.post(response['Location'], data=payload, secure=True)
+
+    assert response.status_code == HTTPStatus.FOUND
+    query_dict = parse_qs(urlparse(response['Location']).query)
+    authorization_code = query_dict.pop('code')[0]
+    token_request_data = {
+        'grant_type': 'authorization_code',
+        'code': authorization_code,
+        'redirect_uri': redirect_uri,
+        'client_id': application.client_id,
+    }
+    body = urlencode(token_request_data)
+
+    application.allowed_auth_type = allowed_auth_type  # update to disable auth code based token
+    application.save()
+
+    response = client.post(
+        f'/v{Versions.V3}/o/token/',
+        data=body,
+        content_type='application/x-www-form-urlencoded',
+    )
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert response.json()['message'] == UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(application.name)
