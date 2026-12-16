@@ -88,4 +88,4 @@ def activation_verify(request, activation_key):
 
 
 def pick_reverse_login():
-    return HttpResponseRedirect(reverse('login'))
+    return HttpResponseRedirect(reverse('login_v2'))

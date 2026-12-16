@@ -64,7 +64,7 @@ class CheckCaseInsensitiveUsernameTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'fred@example.com')
 
-    def test_settings_redirect_depends_on_v1_switch(self):
+    def test_settings_redirects_to_v2(self):
         self.client.force_login(User.objects.get(username='fred@example.com'))
         form_data = {
             'username': 'fred@example.com',
@@ -73,7 +73,5 @@ class CheckCaseInsensitiveUsernameTestCase(TestCase):
             'last_name': 'Flinstone',
             'organization_name': 'Flinstone INC.',
         }
-        for enabled, target in ((True, 'account_settings'), (False, 'account_settings_v2')):
-            with self.subTest(enable_v1=enabled), override_switch('enable_v1', active=enabled):
-                response = self.client.post(reverse('account_settings_v2'), form_data)
-                self.assertRedirects(response, reverse(target))
+        response = self.client.post(reverse('account_settings_v2'), form_data)
+        self.assertRedirects(response, reverse('account_settings_v2'))
