@@ -904,6 +904,8 @@ def test_asymmetric_auth_flow_integration(
         ),
     ],
 )
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 @override_switch('smart_permission_ticket_validation', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_smart_permission_ticket_integration_test_failures(
