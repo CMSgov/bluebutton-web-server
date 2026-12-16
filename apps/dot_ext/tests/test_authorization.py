@@ -2235,6 +2235,6 @@ def test_fail_when_app_only_allowed_client_credentials_or_token_exchange(
 
     assert response.status_code == HTTPStatus.FORBIDDEN
     assert response.json() == {
-        'status_code': 403,
+        'status_code': HTTPStatus.FORBIDDEN,
         'message': UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(application.name),
     }
