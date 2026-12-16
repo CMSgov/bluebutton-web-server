@@ -95,7 +95,6 @@
 #ENC[AES256_GCM,data:zu3fPyTzLbXu0co+gj5Uxhc/u+jjv+OHzmiRCTVMHtI2RqJ8b2GCSok3TW4iQtb8LTbdu5YFWhetf0CYMF1yfsmdlMv6jJ4S5XLeSg==,iv:7RZudPBjJLNgPi4HK2q1gmNKZq1jESPBkPZDs8lIqA4=,tag:9EzhISa7cNh6exnUshpjlA==,type:comment]
 #ENC[AES256_GCM,data:IFPezSW1kHA=,iv:W1XI1Dkg0TZQFRAlt6teocLzqekNpBAtA6XMbZ6lA9g=,tag:VnG9H+RBdHIK2tRZTmBreg==,type:comment]
 #ENC[AES256_GCM,data:zu3fPyTzLbXu0co+gj5Uxhc/u+jjv+OHzmiRCTVMHtI2RqJ8b2GCSok3TW4iQtb8LTbdu5YFWhetf0CYMF1yfsmdlMv6jJ4S5XLeSg==,iv:7RZudPBjJLNgPi4HK2q1gmNKZq1jESPBkPZDs8lIqA4=,tag:9EzhISa7cNh6exnUshpjlA==,type:comment]
-/bb/test/its-log/nonsensitive/its_log_api_enabled: "True"
 /bb/test/its-log/nonsensitive/itslog_buffer_flushwaitsec: "1"
 /bb/test/its-log/nonsensitive/itslog_buffer_length: "2000"
 /bb/test/its-log/nonsensitive/itslog_ginmode: debug
