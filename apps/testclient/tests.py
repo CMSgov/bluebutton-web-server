@@ -135,6 +135,7 @@ class TestResponseErrors(TestCase):
         assert j4['error'] == 'something went wrong'
 
 
+@override_switch('enable_v2', active=True)
 class BlueButtonClientApiUserInfoTest(TestCase):
     """
     Test the BlueButton API UserInfo Endpoint
@@ -186,6 +187,7 @@ class BlueButtonClientApiUserInfoTest(TestCase):
 
 
 @pytest.mark.integration
+@override_switch('enable_v2', active=True)
 class BlueButtonClientApiFhirTest(TestCase):
     """
     Test the BlueButton API FHIR Endpoints requiring an access token.
@@ -440,6 +442,9 @@ class BlueButtonClientApiFhirTest(TestCase):
 
 
 @pytest.mark.integration
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('enable_v2', active=True)
 class BlueButtonClientApiFhirMetadataDiscoveryTest(TestCase):
     """
     Test the BlueButton Discovery Endpoints
@@ -464,6 +469,9 @@ class BlueButtonClientApiFhirMetadataDiscoveryTest(TestCase):
         )
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('enable_v2', active=True)
 class BlueButtonClientApiOidcDiscoveryTest(TestCase):
     """
     Test the BlueButton OIDC Discovery Endpoint

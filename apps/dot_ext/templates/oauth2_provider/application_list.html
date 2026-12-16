@@ -9,7 +9,7 @@
 <!-- Breadcrumbs -->
 <ol class="breadcrumb">
   <li ><a href="/">Home</a></li>
-  <li class="active"><a href="{% url "oauth2_provider:list" %}">{% trans "Registered Applications" %}</a></li>
+  <li class="active"><a href="{% url "oauth2_provider_v2:list-v2" %}">{% trans "Registered Applications" %}</a></li>
 </ol>
 
 <h1>Registered Applications</h1>
@@ -19,7 +19,7 @@
   <div class="ds-c-alert__body">
     <h3 class="ds-c-alert__heading">{%trans "What is this?" %}</h3>
     <p class="ds-c-alert__text">
-      Here is where application developers register applications and create OAuth2 credentials. If you are not an application developer, perhaps you meant to go to the <a href="{% url 'oauth2_provider:authorized-token-list' %}">application token page</a>.
+      Here is where application developers register applications and create OAuth2 credentials. If you are not an application developer, perhaps you meant to go to the <a href="{% url 'oauth2_provider_v2:authorized-token-list-v2' %}">application token page</a>.
     </p>
   </div>
 </div>
@@ -40,7 +40,7 @@
 </div>
 
 <!-- New Application Button -->
-<a class="ds-c-button  ds-c-button--default ds-u-margin-y--2" href="{% url "oauth2_provider:register" %}">
+<a class="ds-c-button  ds-c-button--default ds-u-margin-y--2" href="{% url "oauth2_provider_v2:register-v2" %}">
   Register New Application
 </a>
 

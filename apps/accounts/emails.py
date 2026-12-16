@@ -18,7 +18,7 @@ def random_secret(y=40):
 @waffle_function_switch('outreach_email')
 def send_activation_key_via_email(user, signup_key):
     """Send an email with activation key and welcome message."""
-    activation_link = '%s%s' % (get_hostname(), reverse('activation_verify', args=(signup_key,)))
+    activation_link = '%s%s' % (get_hostname(), reverse('activation_verify_v2', args=(signup_key,)))
     mailer = Mailer(
         subject='Verify Your Blue Button API Developer Sandbox Account',
         template_text='email/email-activate.txt',
