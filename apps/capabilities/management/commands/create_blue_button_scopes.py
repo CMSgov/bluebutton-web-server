@@ -12,6 +12,8 @@ from apps.constants import HHS_SERVER_LOGNAME_FMT, LAUNCH_SCOPE, OPENID_SCOPE
 
 logger = logging.getLogger(HHS_SERVER_LOGNAME_FMT.format(__name__))
 
+COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH = r'/v[3]/fhir/CoverageEligibilityRequest/\$submit[/]?$'
+
 
 def create_group(name='BlueButton'):
 
@@ -438,6 +440,7 @@ def create_coverage_eligibility_request_read_search_capability(group):
     protected_resources = []
     protected_resources.append(['GET', '/v[3]/fhir/CoverageEligibilityRequest[/]?$'])
     protected_resources.append(['GET', '/v[3]/fhir/CoverageEligibilityRequest[/?].*$'])
+    protected_resources.append(['POST', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
 
     if not ProtectedCapability.objects.filter(slug=smart_scope_string).exists():
         c = ProtectedCapability.objects.create(
@@ -457,7 +460,8 @@ def create_coverage_eligibility_request_read_capability(group):
     title = 'Read my coverage eligibility request information.'
     smart_scope_string = 'patient/CoverageEligibilityRequest.r'
     protected_resources = []
-    protected_resources.append(['GET', '/v[3]/fhir/CoverageEligibilityRequest[/?].*$'])
+    # $submit is only granted by the .s and .rs scopes, so exclude it from read
+    protected_resources.append(['GET', r'/v[3]/fhir/CoverageEligibilityRequest(?!/\$submit[/]?$)[/?].*$'])
 
     if not ProtectedCapability.objects.filter(slug=smart_scope_string).exists():
         c = ProtectedCapability.objects.create(
@@ -478,6 +482,8 @@ def create_coverage_eligibility_request_search_capability(group):
     smart_scope_string = 'patient/CoverageEligibilityRequest.s'
     protected_resources = []
     protected_resources.append(['GET', '/v[3]/fhir/CoverageEligibilityRequest[/]?$'])
+    protected_resources.append(['GET', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
+    protected_resources.append(['POST', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
 
     if not ProtectedCapability.objects.filter(slug=smart_scope_string).exists():
         c = ProtectedCapability.objects.create(
