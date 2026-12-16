@@ -125,8 +125,7 @@ class ITSLogAPIHandler(logging.Handler):
 
         return {
             'tags': tags,
-            # Needs to be data instead of value but the its-log image running currently looks for value
-            'value': json.dumps(filtered_log),
+            'data': json.dumps(filtered_log),
             'type': 'text',
         }
 
