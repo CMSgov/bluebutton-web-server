@@ -132,7 +132,7 @@ class TestTokenHasProtectedCapabilityScopesSwitchFalse(TestCase):
         self.assertTrue(perm.has_permission(request, None))
 
 
-CER_SUBMIT = '__coverage-eligibility.submit'
+CER_SUBMIT = 'patient/__coverage-eligibility.submit'
 CER_PATH = '/v3/fhir/CoverageEligibilityRequest'
 CER_SUBMIT_PATH = CER_PATH + '/$submit'
 

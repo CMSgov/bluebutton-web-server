@@ -436,7 +436,7 @@ def create_coverage_eligibility_request_submit_capability(group):
     c = None
     description = 'CoverageEligibilityRequest FHIR Resource $submit operation'
     title = 'Submit coverage eligibility requests.'
-    smart_scope_string = '__coverage-eligibility.submit'
+    smart_scope_string = 'patient/__coverage-eligibility.submit'
     protected_resources = []
     protected_resources.append(['GET', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
     protected_resources.append(['POST', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
