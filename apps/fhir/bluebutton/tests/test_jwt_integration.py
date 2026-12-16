@@ -35,7 +35,7 @@ from apps.dot_ext.constants import (
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_TYPE,
 )
-from apps.wellknown.views.jwks import _local_private_keys
+from apps.wellknown.views.jwks import _test_private_keys
 
 # The v3 token endpoint. This MUST be identical everywhere it appears: it is both
 # the URL we POST to and the `aud` claim inside the client_assertion, which the
@@ -66,12 +66,12 @@ TEST_APP_KID = 'local-jwks-rs384'
 is_client_enabled = ENABLE_CLIENT.lower() == 'true'
 
 
-def get_can_private_key() -> bytes | str:
-    """Returns CAN_PRIVATE_KEY if set, otherwise the PEM of the RSA key behind the local JWKS."""
-    env_key = os.getenv('CAN_PRIVATE_KEY')
+def get_test_private_key() -> bytes | str:
+    """Returns JWKS_PRIVATE_KEY if set, otherwise the PEM of the RSA key behind the local JWKS."""
+    env_key = os.getenv('JWKS_PRIVATE_KEY_PEM_RSA')
     if env_key:
         return env_key
-    rsa_key, _unused_ec_key = _local_private_keys()
+    rsa_key, _unused_ec_key = _test_private_keys()
     return rsa_key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
@@ -156,17 +156,23 @@ def get_clear_authorization_code(driver: webdriver.Chrome, client_id: str, code_
     # We use WebDriverWait so that we don't have to put manual sleeps in between each action
     # Usually XPATH was the most reliable way to get the object from the screen
     wait = WebDriverWait(driver, 20)
+    # This sleep seems to be necessary because sometimes it loads too quickly and stalls.
+    time.sleep(2)
     find_element_and_send_keys(
         wait=wait,
         by_method=By.NAME,
         locator_value='phone',
         input_text=DAMON_MYCHART_PHONE_NUMBER,
     )
+    # This sleep seems to be necessary because sometimes it loads too quickly and stalls.
+    time.sleep(2)
     find_element_and_click(
         wait=wait,
         by_method=By.XPATH,
         locator_value='//button[contains(text(), "Continue")]',
     )
+    # This sleep seems to be necessary because sometimes it loads too quickly and stalls.
+    time.sleep(2)
     find_element_and_click(
         wait=wait,
         by_method=By.XPATH,
@@ -296,7 +302,7 @@ def get_can_payload(driver: webdriver.Chrome, app_client_id: str, scope: str) ->
     # Use the private key to sign the payload and create a client_assertion JWT
     client_assertion = jwt.encode(
         ial_payload,
-        get_can_private_key(),
+        get_test_private_key(),
         algorithm='RS384',
         headers={'kid': TEST_APP_KID, 'typ': 'JWT'},
     )
@@ -633,6 +639,8 @@ def test_clear_integration_flow(driver, basic_user, create_application, create_c
         ),
     ],
 )
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 @override_switch('asymmetric_auth_validation', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_asymmetric_auth_flow_integration(
@@ -669,7 +677,7 @@ def test_asymmetric_auth_flow_integration(
         ial_payload = construct_asymmetric_auth_payload(client_id)
         client_assertion = jwt.encode(
             ial_payload,
-            get_can_private_key(),
+            get_test_private_key(),
             algorithm='RS384',
             headers={
                 'kid': TEST_APP_KID,

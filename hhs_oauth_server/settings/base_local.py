@@ -79,6 +79,8 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'apps.dot_ext.throttling.ThrottleMiddleware',
     'waffle.middleware.WaffleMiddleware',
+    'hhs_oauth_server.middleware.V1EndpointsMiddleware',
+    'hhs_oauth_server.middleware.V2EndpointsMiddleware',
     'apps.dot_ext.middleware.AuthorizationViewMiddleware',
     # AxesMiddleware should be the last middleware in the MIDDLEWARE list.
     # It only formats user lockout messages and renders Axes lockout responses
@@ -173,7 +175,7 @@ if env('ENV_SPECIFIC_APPS', default=False):
     INSTALLED_APPS += env('ENV_SPECIFIC_APPS')
 
 LOGIN_REDIRECT_URL = '/'
-LOGIN_URL = '/v1/accounts/login'
+LOGIN_URL = '/v2/accounts/login'
 LOGOUT_REDIRECT_URL = '/'
 
 ROOT_URLCONF = 'hhs_oauth_server.urls'
@@ -599,7 +601,6 @@ SLSX_RELATIONSHIPS_ENDPOINT = env(
     'DJANGO_SLSX_RELATIONSHIPS_ENDPOINT',
     default='https://test.medicare.gov/account/api/proxy/relationship?my-position=user',
 )
-
 # SSL verify for internal endpoints can't currently use SSL verification (this may change in the future)
 SLSX_VERIFY_SSL_INTERNAL = env.bool('DJANGO_SLSX_VERIFY_SSL_INTERNAL', default=False)
 SLSX_VERIFY_SSL_EXTERNAL = env.bool('DJANGO_SLSX_VERIFY_SSL_EXTERNAL', default=False)
@@ -611,7 +612,9 @@ SLSX_VERIFY_SSL_EXTERNAL = env.bool('DJANGO_SLSX_VERIFY_SSL_EXTERNAL', default=F
 CLEAR_HIGHER_JWKS_URL = env(
     'DJANGO_CLEAR_HIGHER_JWKS_URL', default='https://verified.clearme.com/integrations/.well-known/jwks.json'
 )
-CLEAR_LOWER_JWKS_URL = env('DJANGO_CLEAR_LOWER_JWKS_URL', default='https://please-find-out-what-i.am')
+CLEAR_LOWER_JWKS_URL = env(
+    'DJANGO_CLEAR_LOWER_JWKS_URL', default='https://verified-sandbox.clearme.com/integrations/.well-known/jwks.json'
+)
 IDME_HIGHER_JWKS_URL = env('DJANGO_IDME_HIGHER_JWKS_URL', default='https://api.id.me/oidc/.well-known/jwks')
 IDME_LOWER_JWKS_URL = env('DJANGO_IDME_LOWER_JWKS_URL', default='https://api.idmelabs.com/oidc/.well-known/jwks')
 

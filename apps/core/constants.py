@@ -4,6 +4,8 @@ WAFFLE_FEATURE_SWITCHES = (
     ('enable_auditevents', False, 'This enables the AuditEvent endpoint and the associated supporting elements.'),
     ('enable_swaggerui', True, 'This enables a page for the openapi docs and a link to the page from the main page.'),
     ('enable_testclient', True, 'This enables the test client.'),
+    ('enable_v1', True, 'This enables v1 API endpoints.'),
+    ('enable_v2', True, 'This enables v2 API endpoints.'),
     ('expire_grant_endpoint', True, 'This enables the /v<1/2>/o/expire_authenticated_user/<patient_id>/ endpoint.'),
     ('login', True, 'This enables login related URLs and code. See apps/accounts/urls.py file for more info.'),
     ('logout', True, 'This enables logout related URLs and code. See apps/accounts/urls.py file for more info.'),
@@ -37,6 +39,11 @@ WAFFLE_FEATURE_SWITCHES = (
         'enable_asymmetric_auth',
         True,
         'This allows token requests to use asymmetric authorization.',
+    ),
+    (
+        'enable_testclient_asymmetric_auth',
+        True,
+        'This adds an option to the test client to request a token using asymmetric auth. Local only.',
     ),
     (
         'enable_jwt_sbx_settings',

@@ -56,7 +56,7 @@ def account_settings(request):
             up.organization_name = data['organization_name']
             up.save()
             messages.success(request, 'Your account settings have been updated.')
-            return HttpResponseRedirect(reverse('account_settings'))
+            return HttpResponseRedirect(reverse('account_settings_v2'))
 
         else:
             # the form had errors
@@ -88,4 +88,4 @@ def activation_verify(request, activation_key):
 
 
 def pick_reverse_login():
-    return HttpResponseRedirect(reverse('login'))
+    return HttpResponseRedirect(reverse('login_v2'))

@@ -1,9 +1,10 @@
 import binascii
 import hashlib
-import logging
 import os
 import re
+import time
 from base64 import b64decode, b64encode
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Any
 
@@ -24,6 +25,7 @@ from oauthlib.oauth2.rfc6749.errors import (
     InvalidRequestError,
 )
 
+import apps.logging.request_logger as logging
 from apps.authorization.models import DataAccessGrant
 from apps.constants import (
     APPLICATION_ONE_TIME_REFRESH_NOT_ALLOWED_MESG,
@@ -39,15 +41,16 @@ from apps.constants import (
 from apps.dot_ext.constants import (
     APPLICATION_THIRTEEN_MONTH_DATA_ACCESS_NOT_FOUND_MESG,
     CLEAR_HIGHER_ISS,
+    CLEAR_LOWER_ISS,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
+    RELATIONSHIP_EXPIRATION_SOON_DAYS,
 )
 from apps.dot_ext.models import AccessTokenExtension, Application
 from apps.versions import VersionNotMatched, Versions
 
 User = get_user_model()
 
-log = logging.getLogger(HHS_SERVER_LOGNAME_FMT.format(__name__))
 
 CLIENT_ID_PATTERN = re.compile(r'[a-zA-Z0-9]{40}')
 
@@ -527,6 +530,7 @@ def check_can_token_scope_for_audit_event_scopes(scope: str) -> str:
     Returns:
         str: The scope parameter after AuditEvent checks have been performed
     """
+    log = logging.getLogger(HHS_SERVER_LOGNAME_FMT.format(__name__))
 
     audit_event_read_pattern = r'patient/AuditEvent\.r\b'
 
@@ -559,9 +563,42 @@ def build_jwks_urls():
             IDME_HIGHER_ISS: settings.IDME_HIGHER_JWKS_URL,
         }
     return {
-        CLEAR_HIGHER_ISS: settings.CLEAR_HIGHER_JWKS_URL,  # Clear does not yet differentiate between envs
+        CLEAR_LOWER_ISS: settings.CLEAR_LOWER_JWKS_URL,
         IDME_LOWER_ISS: settings.IDME_LOWER_JWKS_URL,
     }
+
+
+def log_jwt_auth(
+    grant_type: str,
+    auth_status: str,
+    request: HttpRequest,
+    status_code: int,
+    app: Application,
+    log_type: str = 'request_response_middleware',
+    **kwargs,
+) -> None:
+    """Utility function to help with logging jwt authentication and validation successes and failures"""
+    logger = logging.getLogger(
+        HHS_SERVER_LOGNAME_FMT.format(__name__),
+        request,
+    )
+
+    log_dict = {
+        'type': log_type,
+        'path': request.path if request else None,
+        'grant_type': grant_type,
+        'auth_status': auth_status,
+        'status_code': status_code,
+        'app_id': app.id if app else None,
+        'app_name': app.name if app else None,
+        'app_client_id': app.client_id if app else None,
+    }
+    log_dict.update(kwargs)
+
+    if auth_status == 'OK':
+        logger.info(log_dict)
+    else:
+        logger.warning(log_dict)
 
 
 def create_authorization_header(
@@ -599,3 +636,43 @@ def tkn_checksum(token: Any) -> str:
     else:
         token_checksum = None
     return token_checksum
+
+
+def format_relationships_data(user_relationships: dict[str, str]) -> dict[str, str]:
+    """Helper function to add information to a user object that will inform css class changes on the v3 auth page.
+
+    Args:
+    formatted_relationships: the object at request.session['user_relationships'] as returned by the slsx relationships call
+
+    Returns:
+        formatted_relationships: now with fields to control that user's selection card on v3 auth
+    """
+
+    # expiration date logic
+    for index, relationship in enumerate(user_relationships):
+        if relationship['expiresAt'] is not None:
+            # permission is already expired
+            if relationship['expiresAt'] <= time.time():
+                user_relationships[index]['expires_class'] = 'expire-text--red'
+                user_relationships[index]['formatted_expires_at'] = 'Authorization Expired'
+                user_relationships[index]['disable_expired'] = 'disabled'
+                user_relationships[index]['disable_button'] = 'ds-c-button--disabled'
+            else:
+                # format expiresAt month/day/year
+                dt = datetime.fromtimestamp(int(relationship['expiresAt']))
+                formatted_date = dt.strftime('%m-%d-%Y')
+                date_text = 'Authorization ends ' + formatted_date
+                user_relationships[index]['formatted_expires_at'] = date_text
+                user_relationships[index]['disable_expired'] = ''
+                user_relationships[index]['disable_button'] = ''
+
+                # if expiry is less than a month away, red text
+                diff = int(relationship['expiresAt']) - time.time()
+                if diff <= (timedelta(days=RELATIONSHIP_EXPIRATION_SOON_DAYS).total_seconds()):
+                    user_relationships[index]['expires_class'] = 'expire-text--red'
+                else:
+                    user_relationships[index]['expires_class'] = 'expire-text'
+        else:
+            # indefinite permission
+            user_relationships[index]['formatted_expires_at'] = ''
+    return user_relationships

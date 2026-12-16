@@ -82,11 +82,13 @@ from apps.dot_ext.signals import beneficiary_authorized_application
 from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
+    format_relationships_data,
     get_api_version_number_from_url,
     get_application_from_data,
     get_application_from_meta,
     get_oauth_param,
     json_response_from_oauth2_error,
+    log_jwt_auth,
     remove_application_user_pair_tokens_data_access,
     tkn_checksum,
     validate_app_is_active,
@@ -104,8 +106,8 @@ from apps.fhir.bluebutton.utils import (
     extract_fhir_id_from_patient,
     extract_mbi_from_patient,
     get_ip_from_request,
+    get_matching_patients,
     get_patient_match_response_json,
-    is_patient_match_found,
 )
 from apps.fhir.constants import IDI_MATCH_ENDPOINT
 from apps.fhir.server.settings import fhir_settings
@@ -220,7 +222,14 @@ class AuthorizationView(DotAuthorizationView):
 
     def get_context_data(self, **kwargs):
         if self.version == Versions.V3:
+            if 'user_relationships' in self.request.session and self.request.session['user_relationships']:
+                self.request.session['user_relationships'] = format_relationships_data(
+                    self.request.session['user_relationships']
+                )
+                kwargs['primaryUser'] = self.request.session['user_relationships'][0]
+                kwargs['relationships'] = self.request.session['user_relationships']
             kwargs['beneficiary_name'] = self.request.beneficiary_name
+
             scopes_from_request = kwargs.get('scopes', [])
             application_scopes = list(
                 ProtectedCapability.objects.filter(Q(application=self.application))
@@ -445,6 +454,15 @@ class AuthorizationView(DotAuthorizationView):
         share_samhsa_log_str = ''
         if self.version == Versions.V3:
             user_approves_sharing_samhsa_data = form.cleaned_data.get('share_samhsa_data')
+            # TODO: Send the data of the selected user to the form
+            """
+            if 'user_relationships' in self.request.session:
+                # -1 because index 0 is the primary user, self.request.user
+                patient_index = form.cleaned_data.get('patient_index') - 1
+                if (patient_index is not None and patient_index != -1):
+                    user_from_page = self.request.session['user_relationships'][form.cleaned_data.get('patient_index')]
+                    #TODO: using this value, find the account of that user
+            """
             if application.part_d_eob_only:
                 user_approves_sharing_samhsa_data = True
             share_samhsa_log_str = 'True' if user_approves_sharing_samhsa_data else 'False'
@@ -616,7 +634,7 @@ class ApprovalView(AuthorizationView):
         if hasattr(self, 'oauth2_data'):
             application = self.oauth2_data.get('application', None)
             if application is not None:
-                approval.application = self.oauth2_data.get('application', None)
+                approval.application = application
                 approval.save()
 
         # Set auth_uuid after super() return
@@ -753,16 +771,16 @@ class TokenView(DotTokenView):
                     # checking for the presence of a client assertion or client_assertion_type from the app above.
                     # If it is present, we will use asymmetric authentication.
                     if waffle.switch_is_active('enable_asymmetric_auth'):
-                        asymmetric_auth_token_req_validator = AsymmetricAuthTokenRequestValidator()
+                        asymmetric_auth_token_req_validator = AsymmetricAuthTokenRequestValidator(
+                            request=request, app=app, grant_type=grant_type
+                        )
 
                         # Check for required params for asymmetric authentication
-                        request_validation_result = asymmetric_auth_token_req_validator.validate_request_params(request)
+                        request_validation_result = asymmetric_auth_token_req_validator.validate_request_params()
                         if request_validation_result:
                             return request_validation_result
                         # Only support v3 calls or calls having supported types
-                        call_allowed_result = asymmetric_auth_token_req_validator.check_if_call_is_allowed(
-                            app.allowed_auth_type, version, app.name
-                        )
+                        call_allowed_result = asymmetric_auth_token_req_validator.check_if_call_is_allowed(version)
                         if call_allowed_result:
                             return call_allowed_result
 
@@ -775,14 +793,19 @@ class TokenView(DotTokenView):
                                 status=HTTPStatus.UNAUTHORIZED,
                             )
                         try:
-                            asymmetric_auth_jwt_validator = AsymmetricAuthJWTValidator()
-                            asymmetric_auth_jwt_validator.authenticate_and_validate_token(
-                                client_assertion,
-                                app.client_id,
-                                app.jwks_uri,
+                            asymmetric_auth_jwt_validator = AsymmetricAuthJWTValidator(
+                                request=request, app=app, grant_type=grant_type
                             )
-                        except Exception as e:
-                            log.warning(f'Failed to validate jwt: {e}')
+                            asymmetric_auth_jwt_validator.authenticate_and_validate_token(client_assertion)
+                            # Log successful asymmetric auth validation
+                            log_jwt_auth(
+                                request=request,
+                                app=app,
+                                auth_status='OK',
+                                status_code=HTTPStatus.OK,
+                                grant_type=grant_type,
+                            )
+                        except Exception:
                             return JsonResponse(
                                 {
                                     'status_code': HTTPStatus.BAD_REQUEST,
@@ -816,17 +839,17 @@ class TokenView(DotTokenView):
                 # in logs for client_credentials calls. This enables us to track CAN metrics app by app
                 request.can_client_id = app.client_id
 
-                can_token_req_validator = CMSAlignedNetworksTokenRequestValidator()
+                can_token_req_validator = CMSAlignedNetworksTokenRequestValidator(
+                    request=request, app=app, grant_type=grant_type
+                )
 
                 # Check for malformed request
-                request_validation_result = can_token_req_validator.validate_request_params(request)
+                request_validation_result = can_token_req_validator.validate_request_params()
                 if request_validation_result:
                     return request_validation_result
 
                 # Only support v3 calls or calls having supported types
-                call_allowed_result = can_token_req_validator.check_if_call_is_allowed(
-                    app.allowed_auth_type, version, app.name
-                )
+                call_allowed_result = can_token_req_validator.check_if_call_is_allowed(version)
                 if call_allowed_result:
                     return call_allowed_result
 
@@ -837,13 +860,10 @@ class TokenView(DotTokenView):
                     request.POST['scope'] = ' '.join(s for s in scopes if s != OPENID_SCOPE)
                     request.POST._mutable = False
 
-                log.info(f'client_credentials token call was made for app: {app.name}')
                 try:
-                    can_jwt_validator = CMSAlignedNetworksJWTValidator()
+                    can_jwt_validator = CMSAlignedNetworksJWTValidator(request=request, app=app, grant_type=grant_type)
                     id_match_payload, csp_issuer = can_jwt_validator.authenticate_and_validate_token(
-                        request.POST.get('client_assertion', ''),
-                        app.client_id,
-                        app.jwks_uri,
+                        request.POST.get('client_assertion', '')
                     )
 
                     headers = {
@@ -859,29 +879,45 @@ class TokenView(DotTokenView):
                         headers=headers,
                         method='POST',
                     )
-                    patient_match_found, patient = is_patient_match_found(patient_bundle)
-
-                    log_dict = {
-                        'type': 'request_response_middleware',
-                        'app_name': app.name,
-                        'csp': csp_issuer,
-                        'patient': None,
-                        'path': request.path,
-                        'patient_match_found': False,
-                    }
-
-                    if patient_match_found and patient:
+                    # We do not allow multiple patient matches for client_credentials flow, so we pass False here
+                    matched_patients = get_matching_patients(
+                        response_json=patient_bundle, accept_multiple_patients=False
+                    )
+                    if matched_patients:
+                        # Take the first patient from the list of matching patients. Note
+                        # that there should only be one matching patient for client_credentials
+                        patient = matched_patients[0]
                         mbi = extract_mbi_from_patient(patient)
                         fhir_id = extract_fhir_id_from_patient(patient)
                         user = self._create_or_retrieve_user(mbi, fhir_id, request)
+                        # Log successful patient match
+                        # patient, csp, and patient_match_found are added here for metrics calculations
+                        log_jwt_auth(
+                            request=request,
+                            app=app,
+                            auth_status='OK',
+                            status_code=HTTPStatus.OK,
+                            grant_type=grant_type,
+                            csp=csp_issuer,
+                            patient_match_found=True,
+                            patient=fhir_id,
+                        )
 
-                        log_dict['patient_match_found'] = True
-                        log_dict['patient'] = fhir_id
-                        log.info(json.dumps(log_dict))
                         create_or_update_data_access_grant_client_credential_flow(user, app)
                     else:
-                        log.info(json.dumps(log_dict))
-                        log.debug(f'No patient match found for client_credentials call for app: {app.name}')
+                        # Log unsuccessful patient match
+                        # patient, csp, and patient_match_found are added here for metrics calculations
+                        log_jwt_auth(
+                            request=request,
+                            app=app,
+                            auth_status='FAIL',
+                            status_code=HTTPStatus.UNAUTHORIZED,
+                            grant_type=grant_type,
+                            csp=csp_issuer,
+                            patient_match_found=False,
+                            patient=None,
+                            error_message=PATIENT_DATA_CANNOT_BE_FOUND,
+                        )
                         # We return a 401 here because the token request wasn't authorized since we couldn't verify a single patient
                         return JsonResponse(
                             {
@@ -890,8 +926,7 @@ class TokenView(DotTokenView):
                             },
                             status=HTTPStatus.UNAUTHORIZED,
                         )
-                except Exception as e:
-                    log.warning(f'Failed to validate jwt: {e}')
+                except Exception:
                     return JsonResponse(
                         {
                             'status_code': HTTPStatus.BAD_REQUEST,
@@ -899,7 +934,6 @@ class TokenView(DotTokenView):
                         },
                         status=HTTPStatus.BAD_REQUEST,
                     )
-
         except (InvalidClientError, InvalidGrantError, InvalidRequestError) as error:
             return json_response_from_oauth2_error(error)
         except AccessDeniedError:
@@ -1127,6 +1161,7 @@ class PermissionScreenLogoutView(View):
     def post(self, request, *args, **kwargs):
         # Save version before logout clears the session
         version = request.session.get('version', None)
+        asymmetric_auth = request.session.get('asymmetric_auth', False)
 
         # Save the original OAuth params before logout
         oauth_params = {
@@ -1159,6 +1194,7 @@ class PermissionScreenLogoutView(View):
                 request.session['api_ver'] = version
                 request.session['code_verifier'] = oauth_params.get('code_verifier')
                 request.session['client_id'] = oauth_params.get('client_id')
+                request.session['asymmetric_auth'] = asymmetric_auth
 
         oauth_params.pop('code_verifier', None)
         # Rebuild the authorize URL with original params
