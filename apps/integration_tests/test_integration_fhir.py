@@ -40,6 +40,8 @@ from apps.testclient.utils import extract_last_page_index
 from apps.versions import Versions
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class ContainerizedFhirApiIntegrationTests(BaseApiTest):
     """
     Refactored integration tests using standard Django test runner against

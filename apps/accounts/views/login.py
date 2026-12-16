@@ -32,7 +32,7 @@ class LoginView(LoginView):
                     the_validator = v
                     break
             if the_validator is not None and the_validator.password_expired(form.get_user()):
-                return HttpResponseRedirect(reverse('expired_password_change'))
+                return HttpResponseRedirect(reverse('expired_password_change_v2'))
         return response
 
 

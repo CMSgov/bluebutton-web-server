@@ -48,6 +48,8 @@ def get_response_json(resource_file_name):
     return resource
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class FHIRResourcesReadSearchTest(BaseApiTest):
     def setUp(self):
         # create read and write capabilities
