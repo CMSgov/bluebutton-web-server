@@ -559,7 +559,6 @@ def test_authorization_code_grant_type_when_app_is_only_allowed_client_credentia
     application.allowed_auth_type = AUTH_CODE_TYPE  # need to set this to be able to generate auth code initially
     application.save()
 
-    # code = get_auth_code(client_id=application.client_id, scope_name='capability-a')
     # user logs in
     request = HttpRequest()
     client.login(request=request, username='john', password='123456')
