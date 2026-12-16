@@ -432,56 +432,12 @@ def create_audit_event_search_capability(group):
     return c
 
 
-def create_coverage_eligibility_request_read_search_capability(group):
+def create_coverage_eligibility_request_submit_capability(group):
     c = None
-    description = 'CoverageEligibilityRequest FHIR Resource'
-    title = 'Read and search my coverage eligibility request information.'
-    smart_scope_string = 'patient/CoverageEligibilityRequest.rs'
+    description = 'CoverageEligibilityRequest FHIR Resource $submit operation'
+    title = 'Submit coverage eligibility requests.'
+    smart_scope_string = '__coverage-eligibility.submit'
     protected_resources = []
-    protected_resources.append(['GET', '/v[3]/fhir/CoverageEligibilityRequest[/]?$'])
-    protected_resources.append(['GET', '/v[3]/fhir/CoverageEligibilityRequest[/?].*$'])
-    protected_resources.append(['POST', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
-
-    if not ProtectedCapability.objects.filter(slug=smart_scope_string).exists():
-        c = ProtectedCapability.objects.create(
-            group=group,
-            title=title,
-            description=description,
-            default=False,
-            slug=smart_scope_string,
-            protected_resources=json.dumps(protected_resources, indent=4),
-        )
-    return c
-
-
-def create_coverage_eligibility_request_read_capability(group):
-    c = None
-    description = 'CoverageEligibilityRequest FHIR Resource'
-    title = 'Read my coverage eligibility request information.'
-    smart_scope_string = 'patient/CoverageEligibilityRequest.r'
-    protected_resources = []
-    # $submit is only granted by the .s and .rs scopes, so exclude it from read
-    protected_resources.append(['GET', r'/v[3]/fhir/CoverageEligibilityRequest(?!/\$submit[/]?$)[/?].*$'])
-
-    if not ProtectedCapability.objects.filter(slug=smart_scope_string).exists():
-        c = ProtectedCapability.objects.create(
-            group=group,
-            title=title,
-            description=description,
-            default=False,
-            slug=smart_scope_string,
-            protected_resources=json.dumps(protected_resources, indent=4),
-        )
-    return c
-
-
-def create_coverage_eligibility_request_search_capability(group):
-    c = None
-    description = 'CoverageEligibilityRequest FHIR Resource'
-    title = 'Search my coverage eligibility request information.'
-    smart_scope_string = 'patient/CoverageEligibilityRequest.s'
-    protected_resources = []
-    protected_resources.append(['GET', '/v[3]/fhir/CoverageEligibilityRequest[/]?$'])
     protected_resources.append(['GET', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
     protected_resources.append(['POST', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
 
@@ -519,9 +475,7 @@ class Command(BaseCommand):
         create_openid_capability(g)
         create_token_management_capability(g)
         create_token_introspect_capability(g)
-        create_coverage_eligibility_request_read_search_capability(g)
-        create_coverage_eligibility_request_read_capability(g)
-        create_coverage_eligibility_request_search_capability(g)
+        create_coverage_eligibility_request_submit_capability(g)
 
         if switch_is_active('enable_auditevents'):
             create_audit_event_read_search_capability(g)

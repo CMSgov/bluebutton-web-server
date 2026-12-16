@@ -132,9 +132,7 @@ class TestTokenHasProtectedCapabilityScopesSwitchFalse(TestCase):
         self.assertTrue(perm.has_permission(request, None))
 
 
-CER_R = 'patient/CoverageEligibilityRequest.r'
-CER_S = 'patient/CoverageEligibilityRequest.s'
-CER_RS = 'patient/CoverageEligibilityRequest.rs'
+CER_SUBMIT = '__coverage-eligibility.submit'
 CER_PATH = '/v3/fhir/CoverageEligibilityRequest'
 CER_SUBMIT_PATH = CER_PATH + '/$submit'
 
@@ -144,26 +142,20 @@ CER_SUBMIT_PATH = CER_PATH + '/$submit'
 @pytest.mark.parametrize(
     'scope, method, path, expected',
     [
-        (CER_RS, 'GET', CER_SUBMIT_PATH, True),
-        (CER_RS, 'POST', CER_SUBMIT_PATH, True),
-        (CER_RS, 'GET', CER_PATH + '/123', True),
-        (CER_RS, 'GET', CER_PATH, True),
-        (CER_S, 'GET', CER_SUBMIT_PATH, True),
-        (CER_S, 'POST', CER_SUBMIT_PATH, True),
-        (CER_S, 'GET', CER_SUBMIT_PATH + '/', True),
-        (CER_S, 'GET', CER_PATH, True),
-        (CER_S, 'GET', CER_PATH + '/123', False),
-        (CER_R, 'GET', CER_SUBMIT_PATH, False),
-        (CER_R, 'POST', CER_SUBMIT_PATH, False),
-        (CER_R, 'GET', CER_PATH + '/123', True),
-        (CER_RS, 'GET', '/v2/fhir/CoverageEligibilityRequest/$submit', False),
-        (CER_RS, 'POST', CER_PATH + '/$submitx', False),
-        (CER_RS, 'PUT', CER_SUBMIT_PATH, False),
+        (CER_SUBMIT, 'GET', CER_SUBMIT_PATH, True),
+        (CER_SUBMIT, 'POST', CER_SUBMIT_PATH, True),
+        (CER_SUBMIT, 'POST', CER_SUBMIT_PATH + '/', True),
+        (CER_SUBMIT, 'GET', CER_PATH, False),
+        (CER_SUBMIT, 'GET', CER_PATH + '/123', False),
+        (CER_SUBMIT, 'PUT', CER_SUBMIT_PATH, False),
+        (CER_SUBMIT, 'POST', CER_PATH + '/$submitx', False),
+        (CER_SUBMIT, 'POST', '/v2/fhir/CoverageEligibilityRequest/$submit', False),
+        (CER_SUBMIT, 'GET', '/v3/fhir/Coverage/', False),
         ('patient/Coverage.rs', 'GET', CER_SUBMIT_PATH, False),
         ('patient/Coverage.rs', 'POST', CER_SUBMIT_PATH, False),
     ],
 )
-def test_coverage_eligibility_request_scope_protected_resources(scope, method, path, expected):
+def test_coverage_eligibility_request_submit_scope_protected_resources(scope, method, path, expected):
     call_command('create_blue_button_scopes')
     request = SimpleRequest(scope)
     request.method = method
