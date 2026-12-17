@@ -9,7 +9,18 @@ from PIL import Image
 from waffle.testutils import override_switch
 
 from apps.capabilities.models import ProtectedCapability
-from apps.dot_ext.constants import BENE_PERSONAL_INFO_SCOPES, GENERATE_CLIENT_SECRET, NO_CHANGE, NO_CLIENT_SECRET
+from apps.dot_ext.constants import (
+    AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
+    AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE,
+    AUTH_CODE_TYPE,
+    BENE_PERSONAL_INFO_SCOPES,
+    CLIENT_CREDENTIALS_TYPE,
+    GENERATE_CLIENT_SECRET,
+    JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE,
+    NO_CHANGE,
+    NO_CLIENT_SECRET,
+    TOKEN_EXCHANGE_TYPE,
+)
 from apps.dot_ext.forms import (
     CreateApplicationForm,
     CustomRegisterApplicationForm,
@@ -1142,165 +1153,104 @@ def test_minimum_required_fields_for_all_forms(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('app_form', [CustomRegisterApplicationForm, CreateApplicationForm, EditApplicationForm])
 @pytest.mark.parametrize(
-    'app_form, data, enable_jwt_sbx_settings_active, use_instance, field, error_text_expected, should_pass',
+    'allowed_auth_type, expected_error',
     [
-        # Test form with empty jwks_uri when allowed_auth_type is 'client_credentials' raises an error
-        (
-            CustomRegisterApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'CLIENT_CREDENTIALS'},
-            True,
-            False,
-            '__all__',
-            "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'.",
-            False,
-        ),
-        (
-            CreateApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'CLIENT_CREDENTIALS'},
-            True,
-            False,
-            '__all__',
-            "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'.",
-            False,
-        ),
-        (
-            EditApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'CLIENT_CREDENTIALS'},
-            True,
-            False,
-            '__all__',
-            "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'.",
-            False,
-        ),
-        # Test form with empty jwks_uri when allowed_auth_type is 'both' raises an error
-        (
-            CustomRegisterApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'AUTH_CODE_AND_CLIENT_CREDS'},
-            True,
-            False,
-            '__all__',
-            "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'.",
-            False,
-        ),
-        (
-            CreateApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'AUTH_CODE_AND_CLIENT_CREDS'},
-            True,
-            False,
-            '__all__',
-            "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'.",
-            False,
-        ),
-        (
-            EditApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'AUTH_CODE_AND_CLIENT_CREDS'},
-            True,
-            False,
-            '__all__',
-            "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'.",
-            False,
-        ),
-        # Test form with empty jwks_uri when allowed_auth_type is 'authorization_code' passes validation
-        (
-            CustomRegisterApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'AUTH_CODE'},
-            True,
-            False,
-            '__all__',
-            None,
-            True,
-        ),
-        (
-            CreateApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'AUTH_CODE'},
-            True,
-            False,
-            '__all__',
-            None,
-            True,
-        ),
-        (
-            EditApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'AUTH_CODE'},
-            True,
-            False,
-            '__all__',
-            None,
-            True,
-        ),
-        # Test form is valid when enable_jwt_sbx_settings is inactive and app is being created
-        (
-            CustomRegisterApplicationForm,
-            {'jwks_uri': None, 'allowed_auth_type': 'AUTH_CODE'},
-            False,
-            False,  # use_instance = False
-            '__all__',
-            None,
-            True,
-        ),
-        # Test form is valid when enable_jwt_sbx_settings is inactive and app is being edited
-        # and the database has a value for jwks_uri and allowed_auth_type
-        (
-            CustomRegisterApplicationForm,
-            {'jwks_uri': '', 'allowed_auth_type': 'AUTH_CODE'},
-            False,
-            True,  # use_instance = True
-            '__all__',
-            None,
-            True,
-        ),
+        (CLIENT_CREDENTIALS_TYPE, JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE),
+        (AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE, JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE),
+        (TOKEN_EXCHANGE_TYPE, JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE),
+        (AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE, JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE),
     ],
 )
-def test_jwks_uri_and_allowed_auth_type_validation(
+def test_empty_jwks_uri_when_switch_active_fails_validation(
     app_form,
-    data,
-    enable_jwt_sbx_settings_active,
-    use_instance,
-    field,
-    error_text_expected,
-    should_pass,
-    create_application,
+    allowed_auth_type,
+    expected_error,
     basic_user,
 ):
-    """Test jwks_uri and allowed_auth_type validation for all forms when enable_jwt_sbx_settings is active or inactive"""
-    with override_switch('enable_jwt_sbx_settings', enable_jwt_sbx_settings_active):
+    """Ensure empty jwks_uri is rejected for auth types when switch is active."""
+    with override_switch('enable_jwt_sbx_settings', True):
         user = basic_user(username='john', password='123456')
-        app_instance = create_application('john_app', user=user)
-        # Setup specific instance properties for the database fallback path
-        # Used when switch is inactive and the form is being used to edit an existing application
-        app_instance.allowed_auth_type = 'AUTH_CODE_AND_CLIENT_CREDS'
-        app_instance.jwks_uri = 'https://database-original-value.com'
-        app_instance.save()
-
-        # Manage form kwargs dynamically
+        data = {'jwks_uri': '', 'allowed_auth_type': allowed_auth_type}
         form_kwargs = {}
-        if use_instance:
-            form_kwargs['instance'] = app_instance
-        # Only CustomRegisterApplicationForm passes in a user
         if app_form == CustomRegisterApplicationForm:
             form = app_form(user, data, **form_kwargs)
         else:
             form = app_form(data, **form_kwargs)
+
         form.is_valid()
-        if should_pass:
-            field_errors = form.errors.as_data().get(field, [])
-            assert len(field_errors) == 0
-            # Post-validation data state check for the inactive switch fallbacks
-            if not enable_jwt_sbx_settings_active:
-                if use_instance:
-                    # Use the database values for allowed_auth_type and jwks_uri when editing an existing application
-                    assert form.cleaned_data['allowed_auth_type'] == 'AUTH_CODE_AND_CLIENT_CREDS'
-                    assert form.cleaned_data['jwks_uri'] == 'https://database-original-value.com'
-                else:
-                    # Defaults to AUTH_CODE and None for jwks_uri when creating a new application
-                    assert form.cleaned_data['allowed_auth_type'] == 'AUTH_CODE'
-                    assert form.cleaned_data['jwks_uri'] is None
+        field_errors = form.errors.as_data().get('__all__', [])
+
+        assert len(field_errors) == 1
+        assert expected_error in field_errors[0].message
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('app_form', [CustomRegisterApplicationForm, CreateApplicationForm, EditApplicationForm])
+@pytest.mark.parametrize(
+    'allowed_auth_type',
+    [
+        (AUTH_CODE_TYPE, None),
+    ],
+)
+def test_empty_jwks_uri_when_switch_active_passes_validation(
+    app_form,
+    allowed_auth_type,
+    basic_user,
+):
+    """Ensure empty jwks_uri is accepted for auth types when switch is active."""
+    with override_switch('enable_jwt_sbx_settings', True):
+        user = basic_user(username='john', password='123456')
+        data = {'jwks_uri': '', 'allowed_auth_type': allowed_auth_type}
+        form_kwargs = {}
+        if app_form == CustomRegisterApplicationForm:
+            form = app_form(user, data, **form_kwargs)
         else:
-            field_errors = form.errors.as_data().get(field, [])
-            assert len(field_errors) == 1
-            error_text = field_errors[0].message
-            assert error_text_expected in error_text
+            form = app_form(data, **form_kwargs)
+
+        form.is_valid()
+        field_errors = form.errors.as_data().get('__all__', [])
+
+        assert len(field_errors) == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'use_instance, input_jwks_uri, expected_auth_type, expected_jwks_uri',
+    [
+        # Creating a new app defaults to AUTH_CODE_TYPE and None for jwks_uri
+        # when use_instance is False and switch is inactive
+        (False, None, AUTH_CODE_TYPE, None),
+        # Editing an existing app preserves existing DB values
+        # when use_instance is True and switch is inactive
+        (True, '', AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE, 'https://database-original-value.com'),
+    ],
+)
+def test_app_form_fallbacks_when_switch_inactive(
+    use_instance,
+    input_jwks_uri,
+    expected_auth_type,
+    expected_jwks_uri,
+    create_application,
+    basic_user,
+):
+    """Ensure forms fall back to defaults (create) or existing DB values (edit) when switch is inactive."""
+    with override_switch('enable_jwt_sbx_settings', False):
+        user = basic_user(username='john', password='123456')
+        instance = None
+        if use_instance:
+            instance = create_application('john_app', user=user)
+            instance.allowed_auth_type = AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE
+            instance.jwks_uri = 'https://database-original-value.com'
+            instance.save()
+
+        data = {'jwks_uri': input_jwks_uri, 'allowed_auth_type': AUTH_CODE_TYPE}
+        form = CustomRegisterApplicationForm(user, data, instance=instance)
+
+        form.is_valid()
+        assert form.cleaned_data['allowed_auth_type'] == expected_auth_type
+        assert form.cleaned_data['jwks_uri'] == expected_jwks_uri
 
 
 @pytest.mark.django_db
@@ -1318,7 +1268,7 @@ def test_jwks_uri_and_allowed_auth_type_validation(
                 'data_access_type': 'THIRTEEN_MONTH',
                 'require_demographic_scopes': True,
                 'organization_name': "I'm an org name",
-                'allowed_auth_type': 'AUTH_CODE',
+                'allowed_auth_type': AUTH_CODE_TYPE,
                 'agree': True,
                 # Set to have no client secret
                 'client_secret_action': NO_CLIENT_SECRET,
@@ -1342,7 +1292,7 @@ def test_jwks_uri_and_allowed_auth_type_validation(
                 # Scope set in testing function
                 'scope': '',
                 'require_demographic_scopes': True,
-                'allowed_auth_type': 'AUTH_CODE',
+                'allowed_auth_type': AUTH_CODE_TYPE,
                 'redirect_uris': 'http://localhost:8000/callback',
                 'jwks_uri': 'https://www.example.org',
             },
@@ -1359,7 +1309,7 @@ def test_jwks_uri_and_allowed_auth_type_validation(
                 'data_access_type': 'THIRTEEN_MONTH',
                 'require_demographic_scopes': True,
                 'organization_name': "I'm an org name",
-                'allowed_auth_type': 'AUTH_CODE',
+                'allowed_auth_type': AUTH_CODE_TYPE,
                 'scope': '',
                 # Set to generate a client secret
                 'client_secret_action': GENERATE_CLIENT_SECRET,
@@ -1383,7 +1333,7 @@ def test_jwks_uri_and_allowed_auth_type_validation(
                 # Scope set in testing function
                 'scope': '',
                 'require_demographic_scopes': True,
-                'allowed_auth_type': 'AUTH_CODE',
+                'allowed_auth_type': AUTH_CODE_TYPE,
                 'redirect_uris': 'http://localhost:8000/callback',
             },
             'mocked_secret',  # Generate a new client secret, so it should not be empty
@@ -1405,7 +1355,7 @@ def test_jwks_uri_and_allowed_auth_type_validation(
                 # Scope set in testing function
                 'scope': '',
                 'require_demographic_scopes': True,
-                'allowed_auth_type': 'AUTH_CODE',
+                'allowed_auth_type': AUTH_CODE_TYPE,
                 'redirect_uris': 'http://localhost:8000/callback',
             },
             'original_secret',  # Expected secret must match the pre-existing instance secret
