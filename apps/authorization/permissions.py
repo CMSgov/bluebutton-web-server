@@ -47,7 +47,7 @@ def is_resource_for_patient(obj, patient_id):
             reference_id = reference.split('/')[1]
             if reference_id != patient_id:
                 raise exceptions.NotFound()
-        if obj['resourceType'] == 'CoverageEligibilityRequest':
+        elif obj['resourceType'] == 'CoverageEligibilityRequest':
             # TODO:
             # Not yet sure what parsing this will look like without an example response
             # This is pending https://jira.cms.gov/browse/BB2-5430 completion
