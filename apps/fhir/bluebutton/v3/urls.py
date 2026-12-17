@@ -75,7 +75,7 @@ urlpatterns = [
     # HETS Endpoint, no re_path as we only will accept this URL exactly
     path(
         'CoverageEligibilityRequest/$submit',
-        CoverageEligibilityRequestView.as_view(version=3),
+        CoverageEligibilityRequestView,
         name='bb_oauth_fhir_coverage_eligibility_request',
     ),
 ]
