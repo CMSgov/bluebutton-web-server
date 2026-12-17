@@ -353,7 +353,7 @@ def create_beneficiary_record(
     firstname='',
     lastname='',
     email='',
-    date_of_birth='',
+    date_of_birth=None,
     fhir_id_v2=None,
     fhir_id_v3=None,
     user_id_type='H',
