@@ -19,13 +19,16 @@ HEADERS = {
 }
 PRINTABLE_SPECIAL_ASCII = '!"#$%&\'()*+,-/:;=?@[\\]^_`{|}~'
 
-ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp']
-# CAN Flow also requires the 'extensions' claim (smart extension)
-CAN_REQUIRED_CLAIM_FIELDS = ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS + ['extensions']
-CAN_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion', 'scope']
+# Required claim fields for JWT-based flows (common to all)
+CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp']
+# Client Credentials Flow also requires the 'extensions' claim (smart extension)
+CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + ['extensions']
+# Required params for JWT-based flows (common to all)
+JWT_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion', 'scope']
 # Required params based upon spec here: https://hl7.org/fhir/smart-app-launch/STU2.2/app-launch.html
-ASYMMETRIC_AUTH_REQUIRED_PARAMS = CAN_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
-
+ASYMMETRIC_AUTH_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
+# Required params for the Smart Permission Ticket flow
+SMART_PERMISSION_TICKET_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['subject_token', 'subject_token_type']
 
 # List of value keys that are being tracked via request.session
 SESSION_AUTH_FLOW_TRACE_KEYS = [
@@ -577,6 +580,7 @@ APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED = (
 
 CSP_IAL_ACCEPTED_JWT_ALGORITHMS = ['RS256']
 CLIENT_ASSERTION_TYPE_VALUE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'
+SUBJECT_TOKEN_TYPE_VALUE = 'urn:ietf:params:oauth:token-type:jwt'
 
 # CSP trust-anchor issuers (`iss`). These are stable identifiers for the CLEAR /
 # ID.me trust anchors and are not environment configuration.
@@ -587,14 +591,14 @@ IDME_LOWER_ISS = 'https://api.idmelabs.com/oidc'
 
 
 FHIR_ROOT_OID = 'urn:oid:2.16.840.1.113883'
-APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE = (
+UNAUTHORIZED_AUTH_CALL_TYPE_MSG = (
     'This authorization call type is not allowed for application, {}.'
     ' If you are the app maintainer, please contact the Blue Button API team.'
     ' If you are a Medicare Beneficiary and need assistance, please contact'
     ' the support team for the application you are trying to access.'
 )
-ASYMMETRIC_AUTH_DISABLED = (
-    'Asymmetric Authentication is currently disabled.'
+FEATURE_DISABLED = (
+    '{} feature is currently disabled.'
     ' If you are the app maintainer, please contact the Blue Button API team.'
     ' If you are a Medicare Beneficiary and need assistance, please contact'
     ' the support team for the application you are trying to access.'
@@ -603,13 +607,20 @@ ASYMMETRIC_AUTH_DISABLED = (
 AUTH_CODE_TYPE = 'AUTH_CODE'
 CLIENT_CREDENTIALS_TYPE = 'CLIENT_CREDENTIALS'
 AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE = 'AUTH_CODE_AND_CLIENT_CREDS'
+TOKEN_EXCHANGE_TYPE = 'TOKEN_EXCHANGE'
+AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE = 'AUTH_CODE_AND_TOKEN_EXCHANGE'
 GENERATE_CLIENT_SECRET = 'generate_client_secret'
 NO_CLIENT_SECRET = 'no_client_secret'
 NO_CHANGE = 'no_change'
 
 CLIENT_CREDENTIALS_SUPPORTED_TYPES = [CLIENT_CREDENTIALS_TYPE, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE]
-AUTH_CODE_SUPPORTED_TYPES = [AUTH_CODE_TYPE, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE]
-
+AUTH_CODE_SUPPORTED_TYPES = [AUTH_CODE_TYPE, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE, AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE]
+TOKEN_EXCHANGE_SUPPORTED_TYPES = [TOKEN_EXCHANGE_TYPE, AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE]
+# Types that are required to have a JWKS URI
+JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES = CLIENT_CREDENTIALS_SUPPORTED_TYPES + TOKEN_EXCHANGE_SUPPORTED_TYPES
+JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE = (
+    'The jwks_uri cannot be empty when client_credentials or token_exchange is enabled.'
+)
 YYYY_MM_DD_REGEX = r'^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'
 
 CC_SYSTEM_CODING_SYSTEM = 'http://terminology.hl7.org/CodeSystem/v2-0203'

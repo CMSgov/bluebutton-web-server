@@ -481,7 +481,7 @@ def create_auth_code(basic_user, create_application, create_capability, get_auth
         redirect_uri: str = 'com.custom.bluebutton://example.it',
         version: int = 3,
         scope_name: str = EOB_SCOPE,
-        urls: list[list[str]] = [['GET', '/v/fhir/ExplanationOfBenefit[/]?$']],
+        urls: list[list[str]] = [['GET', '/v[123]/fhir/ExplanationOfBenefit[/]?$']],
         code_challenge: str = 'sZrievZsrYqxdnu2NVD603EiYBM18CuzZpwB-pOSZjo',
         **app_kwargs,
     ):

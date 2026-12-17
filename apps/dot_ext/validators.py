@@ -32,22 +32,25 @@ from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 from apps.constants import CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS
 from apps.dot_ext.constants import (
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
-    ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_SUPPORTED_TYPES,
-    CAN_REQUIRED_CLAIM_FIELDS,
-    CAN_REQUIRED_PARAMS,
     CC_SYSTEM_CODING_SYSTEM,
     CC_SYSTEM_SOCIAL_SECURITY_NUMBER,
     CLEAR_HIGHER_ISS,
     CLEAR_LOWER_ISS,
+    CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS,
     CLIENT_ASSERTION_TYPE_VALUE,
+    CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS,
     CLIENT_CREDENTIALS_SUPPORTED_TYPES,
     CSP_IAL_ACCEPTED_JWT_ALGORITHMS,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
+    JWT_REQUIRED_PARAMS,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
+    SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
+    SUBJECT_TOKEN_TYPE_VALUE,
+    TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
 )
@@ -151,6 +154,9 @@ class JWTLoggingMixin:
 class BaseTokenRequestValidator(ABC, JWTLoggingMixin):
     """Base validation class for token request validation"""
 
+    expected_subject_token_type: str | None = None
+    client_assertion_type: str = CLIENT_ASSERTION_TYPE_VALUE
+
     def _get_required_params(self) -> list[str]:
         """
         Returns a list of required parameters for the token request validator to validate against the incoming request.
@@ -186,13 +192,22 @@ class BaseTokenRequestValidator(ABC, JWTLoggingMixin):
                 status=HTTPStatus.BAD_REQUEST,
             )
 
-        if (client_assertion_type := self.request.POST.get('client_assertion_type')) != CLIENT_ASSERTION_TYPE_VALUE:
+        client_assertion_type = self.request.POST.get('client_assertion_type')
+        if client_assertion_type != self.client_assertion_type:
             self._log_failure(error_message=f'client_assertion_type was invalid: {client_assertion_type}')
             raise InvalidRequestError('client_assertion_type was wrong')
 
+        # Right now the subject_token_type is only checked if expected_subject_token_type is set
+        # which in this case is for the token exchange flow.
+        if self.expected_subject_token_type:
+            subject_token_type = self.request.POST.get('subject_token_type')
+            if subject_token_type != self.expected_subject_token_type:
+                self._log_failure(error_message=f'subject_token_type was invalid: {subject_token_type}')
+                raise InvalidRequestError('subject_token_type was wrong')
+
         if 'client_secret' in self.request.POST:
-            self._log_failure(error_message='client_secret should not be included in client_credentials call')
-            raise InvalidRequestError('client_secret should not be included in client_credentials call')
+            self._log_failure(error_message=f'client_secret should not be included in {self.call_type} call')
+            raise InvalidRequestError(f'client_secret should not be included in {self.call_type} call')
 
         return None
 
@@ -240,7 +255,7 @@ class BaseTokenRequestValidator(ABC, JWTLoggingMixin):
 class CMSAlignedNetworksTokenRequestValidator(BaseTokenRequestValidator):
     """Validation class for token request validation specific to the CAN auth flow"""
 
-    call_type = 'client_credentials'
+    call_type: str = 'client_credentials'
 
     def _get_supported_types(self) -> list[str]:
         """Returns the list of supported types for the CMS Aligned Networks Validator."""
@@ -248,13 +263,13 @@ class CMSAlignedNetworksTokenRequestValidator(BaseTokenRequestValidator):
 
     def _get_required_params(self):
         """Returns the list of supported types for the CMS Aligned Networks Validator."""
-        return CAN_REQUIRED_PARAMS
+        return JWT_REQUIRED_PARAMS
 
 
 class AsymmetricAuthTokenRequestValidator(BaseTokenRequestValidator):
     """Validation class for token request validation specific to the asymmetric auth flow"""
 
-    call_type = 'asymmetric_auth'
+    call_type: str = 'asymmetric_auth'
 
     def _get_supported_types(self) -> list[str]:
         """Returns the list of supported types for the Asymmetric Auth Validator."""
@@ -265,6 +280,23 @@ class AsymmetricAuthTokenRequestValidator(BaseTokenRequestValidator):
         Returns a list of required parameters for the token request validator to validate against the incoming request.
         """
         return ASYMMETRIC_AUTH_REQUIRED_PARAMS
+
+
+class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
+    """Validation class for token request validation specific to the IAS Smart Permission Ticket auth flow"""
+
+    call_type: str = 'smart_permission_ticket'
+    expected_subject_token_type: str = SUBJECT_TOKEN_TYPE_VALUE
+
+    def _get_supported_types(self) -> list[str]:
+        """Returns the list of supported types for the Smart Permission Ticket Validator."""
+        return TOKEN_EXCHANGE_SUPPORTED_TYPES
+
+    def _get_required_params(self) -> list[str]:
+        """
+        Returns a list of required parameters for the token request validator to validate against the incoming request.
+        """
+        return SMART_PERMISSION_TICKET_REQUIRED_PARAMS
 
 
 class BaseJWTValidator(ABC, JWTLoggingMixin):
@@ -284,20 +316,20 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
         pass
 
     @abstractmethod
-    def authenticate_and_validate_token(self, token: str) -> Union[None, tuple[dict, str]]:
+    def authenticate_and_validate_token(self, client_assertion: str) -> Union[None, tuple[dict, str]]:
         """
-        Authenticates and validates a token. It can either returns None when passing validation (for asymmetric auth flow)
+        Authenticates and validates a client assertion token. It can either return None when passing validation (for asymmetric auth flow)
         or a tuple of a dictionary and a string (for client_credentials flow where the string is the csp issuer).
         """
         pass
 
-    def _decode_and_validate_token(self, token: str, jwks_uri: str) -> dict:
+    def _decode_and_validate_client_assertion(self, client_assertion: str, jwks_uri: str) -> dict:
         """
-        Validates and decodes a JWT token using the provided JWKS client. Used in client_credentials flow for CAN tokens
+        Validates and decodes a client assertion JWT token using the provided JWKS client. Used in client_credentials flow for CAN tokens
         and asymmetric auth flow.
 
         Args:
-            token (str): The JWT token to validate and decode.
+            client_assertion (str): The JWT token/client assertion to validate and decode.
             jwks_uri (str): The JWKS URI to fetch the signing key.
 
         Raises:
@@ -310,14 +342,14 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
         if waffle.switch_is_active(waffle_switch):
             required_fields = self._get_required_fields()
             # Get the signing key from the JWKS URI
-            signing_key = self._get_signing_key(token, jwks_uri)
+            signing_key = self._get_signing_key(client_assertion, jwks_uri)
             host = _start_url_with_http_or_https(settings.HOSTNAME_URL)
             try:
-                # pyjwt handles:
-                # header - alg, kid
-                # payload - iss, aud, exp, sub, aud
+                # pyjwt (decode_complete) handles:
+                # header - alg in allowed alg list, kid present
+                # payload - iss and sub being the client id, aud being token endpoint, exp and jti present
                 data = jwt.decode_complete(
-                    token,
+                    client_assertion,
                     signing_key,
                     issuer=self.app.client_id,
                     subject=self.app.client_id,
@@ -347,7 +379,7 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
                 raise InvalidRequestError
 
         else:
-            payload = jwt.decode(token, options={'verify_signature': False})
+            payload = jwt.decode(client_assertion, options={'verify_signature': False})
 
         return payload
 
@@ -399,18 +431,18 @@ class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
 
     def _get_required_fields(self) -> list[str]:
         """Returns the list of required claim fields for the CMS Aligned Networks Validator."""
-        return CAN_REQUIRED_CLAIM_FIELDS
+        return CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS
 
     def _get_waffle_switch(self) -> str:
         """Returns the waffle switch name for the CMS Aligned Networks Validator."""
         return 'client_credentials_validation'
 
-    def authenticate_and_validate_token(self, token: str) -> tuple[dict, str]:
+    def authenticate_and_validate_token(self, client_assertion: str) -> tuple[dict, str]:
         """
         Authenticates and validates a client credentials token.
 
         Args:
-            token (str): The client credentials JWT.
+            client_assertion (str): The client credentials JWT.
 
         Raises:
             InvalidRequestError: If any validation step fails.
@@ -418,7 +450,7 @@ class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
         Returns:
             tuple[dict, str]: A tuple containing the processed payload extracted from the IAL JWT and the CSP issuer.
         """
-        payload = self._decode_and_validate_token(token, self.app.jwks_uri)
+        payload = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
         id_token = self._validate_smart_extension(payload)
         csp_jwks_url, csp_issuer = self._get_csp_jwks_url(id_token)
         ial_valid = self._validate_ial_jwt(id_token, csp_jwks_url)
@@ -775,7 +807,7 @@ class AsymmetricAuthJWTValidator(BaseJWTValidator):
 
     def _get_required_fields(self) -> list[str]:
         """Returns the list of required claim fields for the Asymmetric Auth Validator."""
-        return ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS
+        return CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS
 
     def _validate_and_get_jwks_uri(self, token: str, registered_jwks_uri: str) -> None:
         """
@@ -806,12 +838,12 @@ class AsymmetricAuthJWTValidator(BaseJWTValidator):
         else:
             return registered_jwks_uri
 
-    def authenticate_and_validate_token(self, token: str) -> None:
+    def authenticate_and_validate_token(self, client_assertion: str) -> None:
         """
         Authenticates and validates the given token using the provided client ID and JWKS client.
 
         Args:
-            token (str): the base64 encoded auth jwt
+            client_assertion (str): the base64 encoded auth jwt
 
         Returns:
             None: It just passes validation once it gets through the necessary calls
@@ -819,10 +851,39 @@ class AsymmetricAuthJWTValidator(BaseJWTValidator):
         Raises:
             InvalidRequestError: if the token is not valid
         """
-        validated_jwks_uri = self._validate_and_get_jwks_uri(token, self.app.jwks_uri)
-        # We can assign the result of _decode_and_validate_token to payload but it's not necessary
+        validated_jwks_uri = self._validate_and_get_jwks_uri(client_assertion, self.app.jwks_uri)
+        # We can assign the result of _decode_and_validate_client_assertion to payload but it's not necessary
         # at this time for asymmetric auth since it just needs to pass validation
-        self._decode_and_validate_token(token, validated_jwks_uri)
+        self._decode_and_validate_client_assertion(client_assertion, validated_jwks_uri)
         # This is returning none right now but it can be changed to return the payload
         # in the future in case more validation/steps are needed
         return None
+
+
+class SmartPermissionTicketJWTValidator(BaseJWTValidator):
+    """Validation class for JSON Web Token validation specific to the smart permission ticket flow"""
+
+    def _get_waffle_switch(self) -> str:
+        """Returns the waffle switch name for the Asymmetric Auth Validator."""
+        return 'smart_permission_ticket_validation'
+
+    def _get_required_fields(self) -> list[str]:
+        """Returns the list of required claim fields for the Smart Permission Ticket Validator."""
+        return CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS
+
+    def authenticate_and_validate_token(self, client_assertion: str) -> None:
+        """
+        Authenticates and validates the given token using the provided client ID and JWKS client.
+
+        Args:
+            client_assertion (str): the base64 encoded auth jwt
+
+        Returns:
+            None: It just passes validation once it gets through the necessary calls
+
+        Raises:
+            InvalidRequestError: if the token is not valid
+        """
+        payload = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
+        # NOTE: More validation will be added here in future stories including subject_token
+        return payload
