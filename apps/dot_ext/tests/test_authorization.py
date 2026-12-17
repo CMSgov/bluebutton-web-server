@@ -26,9 +26,10 @@ from apps.constants import (
     TEST_APP_CLIENT_SECRET,
 )
 from apps.dot_ext.constants import (
-    APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE,
     AUDIT_EVENT_SCOPE_ERROR_MESSAGE,
     CLIENT_CREDENTIALS_TYPE,
+    TOKEN_EXCHANGE_TYPE,
+    UNAUTHORIZED_AUTH_CALL_TYPE_MSG,
 )
 from apps.dot_ext.models import Application, ArchivedToken
 from apps.dot_ext.utils import create_authorization_header, tkn_checksum
@@ -1832,72 +1833,6 @@ class TestAuthorizationView(BaseApiTest):
                 self.assertEqual(response.status_code, HTTPStatus.FOUND)
                 self.assertTrue(response.url.startswith('/mymedicare/login'))
 
-    @override_switch('v3_endpoints', active=True)
-    def test_fail_when_app_only_allowed_client_credentials(self):
-        """
-        The authorization view should fail when an app is only allowed to use the
-        client credentials flow.
-
-        This means that a user going through an authorization code flow when the
-        app is not allowed it will get an error before being shown the medicare.gov login page.
-        """
-        redirect_uri = 'com.custom.bluebutton://example.it'
-        self._create_user('anna', '123456')
-        capability_a = self._create_capability('Capability A', [])
-        application = self._create_application(
-            'an app',
-            grant_type=Application.GRANT_AUTHORIZATION_CODE,
-            client_type=Application.CLIENT_CONFIDENTIAL,
-            redirect_uris=redirect_uri,
-        )
-        application.allowed_auth_type = CLIENT_CREDENTIALS_TYPE
-        application.jwks_uri = 'https://example.it'
-        application.scope.add(capability_a)
-        application.save()
-
-        # TODO same as above, is this necessary?
-        # request = HttpRequest()
-        # self.client.login(request=request, username='anna', password='123456')
-
-        # TODO move to constant?
-        code_challenge = 'sZrievZsrYqxdnu2NVD603EiYBM18CuzZpwB-pOSZjo'
-
-        # TODO pytest.mark.parameterize
-        for method in ['get', 'post']:
-            for version in Versions.supported_versions():
-                payload = {
-                    'client_id': application.client_id,
-                    'response_type': 'code',
-                    'redirect_uri': redirect_uri,
-                    'code_challenge': code_challenge,
-                    'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
-                }
-                # TODO same as above, first request might not be necessary
-                response = (getattr(self.client, method))(f'/v{version}/o/authorize', data=payload)
-                payload = {
-                    'client_id': application.client_id,
-                    'response_type': 'code',
-                    'redirect_uri': redirect_uri,
-                    'scope': ['capability-a'],
-                    'expires_in': 86400,
-                    'allow': True,
-                    'state': '0123456789abcdef',
-                    'code_challenge': code_challenge,
-                    'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
-                }
-                response = (getattr(self.client, method))(response['Location'], data=payload)
-
-                self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
-                self.assertJSONEqual(
-                    response.content,
-                    {
-                        'status_code': 403,
-                        'message': APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE.format(
-                            application.name
-                        ),
-                    },
-                )
-
 
 @pytest.mark.parametrize(
     'scope, auth_url, enable_auditevents_switch_active, expected_message',
@@ -2241,3 +2176,71 @@ def test_validate_symmetric_auth_client_secret(
     response = client.post('/v3/o/token', data=token_request_data, HTTP_AUTHORIZATION=header)
     assert response.status_code == expected_result['status_code']
     assert expected_result['message'] in response.content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('version', Versions.supported_versions())
+@pytest.mark.parametrize(
+    'allowed_auth_type, http_method',
+    [
+        (CLIENT_CREDENTIALS_TYPE, 'get'),
+        (TOKEN_EXCHANGE_TYPE, 'get'),
+        (CLIENT_CREDENTIALS_TYPE, 'post'),
+        (TOKEN_EXCHANGE_TYPE, 'post'),
+    ],
+)
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('v3_endpoints', active=True)
+def test_fail_when_app_only_allowed_client_credentials_or_token_exchange(
+    version, allowed_auth_type, http_method, basic_user, create_capability, create_application, client
+):
+    """
+    The authorization view should fail when an app is only allowed to use the
+    client credentials or token exchange flow.
+
+    This means that a user going through an authorization code flow when the
+    app is not allowed it will get an error before being shown the medicare.gov login page.
+    """
+    redirect_uri = 'com.custom.bluebutton://example.it'
+    basic_user('anna', '123456')
+    capability_a = create_capability('Capability A', [])
+    application = create_application(
+        'an app',
+        grant_type=Application.GRANT_AUTHORIZATION_CODE,
+        client_type=Application.CLIENT_CONFIDENTIAL,
+        redirect_uris=redirect_uri,
+    )
+    application.jwks_uri = 'https://example.it'
+    application.scope.add(capability_a)
+    application.allowed_auth_type = allowed_auth_type
+    application.save()
+
+    code_challenge = 'sZrievZsrYqxdnu2NVD603EiYBM18CuzZpwB-pOSZjo'
+
+    payload = {
+        'client_id': application.client_id,
+        'response_type': 'code',
+        'redirect_uri': redirect_uri,
+        'code_challenge': code_challenge,
+        'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
+    }
+    response = (getattr(client, http_method))(f'/v{version}/o/authorize', data=payload)
+    payload = {
+        'client_id': application.client_id,
+        'response_type': 'code',
+        'redirect_uri': redirect_uri,
+        'scope': ['capability-a'],
+        'expires_in': 86400,
+        'allow': True,
+        'state': '0123456789abcdef',
+        'code_challenge': code_challenge,
+        'code_challenge_method': CODE_CHALLENGE_METHOD_S256,
+    }
+    response = (getattr(client, http_method))(response['Location'], data=payload)
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert response.json() == {
+        'status_code': HTTPStatus.FORBIDDEN,
+        'message': UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(application.name),
+    }
