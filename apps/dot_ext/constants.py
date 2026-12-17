@@ -26,6 +26,13 @@ CAN_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion'
 # Required params based upon spec here: https://hl7.org/fhir/smart-app-launch/STU2.2/app-launch.html
 ASYMMETRIC_AUTH_REQUIRED_PARAMS = CAN_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
 
+ENCRYPTION_TYPES = {
+    'EC': ['crv', 'kty', 'x', 'y'],
+    'RSA': ['e', 'kty', 'n'],
+    'oct': ['k', 'kty'],
+    'OKP': ['crv', 'kty', 'x'],
+}
+
 
 # List of value keys that are being tracked via request.session
 SESSION_AUTH_FLOW_TRACE_KEYS = [

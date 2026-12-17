@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import json
 import os
 import re
 from abc import ABC, abstractmethod
@@ -44,6 +47,7 @@ from apps.dot_ext.constants import (
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_SUPPORTED_TYPES,
     CSP_IAL_ACCEPTED_JWT_ALGORITHMS,
+    ENCRYPTION_TYPES,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
     PARAMETERS_ID_MATCH_META,
@@ -391,6 +395,10 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
             self._log_failure(error_message='Multiple matching signing keys found')
             raise InvalidRequestError
         else:
+            presenter_binding_is_valid = validate_presenter_binding(keys_list[0], self._get_presenter_binding)
+            if not presenter_binding_is_valid:
+                self._log_failure(error_message='Presenter binding does not match JWK thumbprint')
+                raise InvalidRequestError
             return keys_list[0]
 
 
@@ -826,3 +834,21 @@ class AsymmetricAuthJWTValidator(BaseJWTValidator):
         # This is returning none right now but it can be changed to return the payload
         # in the future in case more validation/steps are needed
         return None
+
+
+def validate_presenter_binding(jwk: dict, presenter_binding: dict) -> str:
+    """Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary."""
+    kty = jwk.get('kty')
+    if kty not in ENCRYPTION_TYPES:
+        raise ValueError(f'Unsupported key type: {kty}')
+
+    required = ENCRYPTION_TYPES[kty]
+    canonical = json.dumps(
+        {k: jwk[k] for k in sorted(required)},
+        separators=(',', ':'),
+        ensure_ascii=False,
+    ).encode('utf-8')
+
+    digest = hashlib.sha256(canonical).digest()
+    thumbprint = base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
+    return thumbprint == presenter_binding.jwk

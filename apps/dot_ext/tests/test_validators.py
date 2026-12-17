@@ -38,6 +38,7 @@ from apps.dot_ext.validators import (
     AsymmetricAuthTokenRequestValidator,
     CMSAlignedNetworksJWTValidator,
     CMSAlignedNetworksTokenRequestValidator,
+    validate_presenter_binding,
     validate_url,
 )
 from apps.testclient.utils import _start_url_with_http_or_https
@@ -1380,3 +1381,59 @@ def test_validate_request_params(validator_class, post_data, expected_message, s
     else:
         result = validator.validate_request_params()
         assert result is None
+
+
+@pytest.mark.parametrize(
+    'jwks, expected_thumbprint, should_fail',
+    [
+        # success case
+        (
+            {
+                'keys': [
+                    {
+                        'kty': 'EC',
+                        'crv': 'P-384',
+                        'x': 'eszgkjS41gWRmli1MUus48-MExrwixG5JLvilAaJfXhbbO2m6NSpRpou86R0u4-e',
+                        'y': '5CPRF2bZIiv3pyoIRyiJAjNoLuY4dMpg4i9S3_Y_Ua2u6hxc30HYotRs4uD5kKSr',
+                        'use': 'sig',
+                        'alg': 'ES384',
+                        'kid': 'local-jwks-es384',
+                    },
+                    {
+                        'kty': 'RSA',
+                        'key_ops': ['verify'],
+                        'n': 'uG9Tp3t7OrN6DApyDbl81Ho7vyxxfm2QkNDyAn6JHNmTFn7pXOEUUSIKLvkTXNrHUGzaP3Lon-UPo11_KuOSDUx96fWFp7-sHX7-tJTGB8Bne-d6hDIZWaUWrQSYDdxA6ZY4m6rcYmwU9VbtkzAwxCmz2Eoby66eFnkOpH7tBhTtDkjmskAHyHD-8sDH8hX9UfMZzd2VrG_tTJD2w2VeerLu_lGDBY5TSrFqq8R3rz3n6xud1VwoTDjnsY5ysBqPW7qLimhhQ2iMzpQvjLkW5NUjxTGlPXi5PyR_BbiZBeEtzMgj5n_GqWvKpUs-4B_d-0gOwhFl8Fo-MTtR-4j_cRPgdlhSj_2AlNDEW628qRr1PU-FidgBmNGUmOQoP-jRNfNuBU_BHL8THc0K0-lyGj7pI2Y7DMnnvRIiZCnuotJ246L1yZYDssFEjtA0DqY9CpXxM9VbV6HTfm1lTWyDicX0H4QWt9fF4FrQzCFs4O9Ae27ktBy3N7_WTKCzV9789YXRYSSnr3bGWWMxBD2pxWuefb9yw-JLvf0EAUiRGn5v5lW4yIkRozfq1swLR_Hpv-BZrcu0bcDCn9UB6xpH2fWCDywQUl4RIp_dbbB7_guWSCr9lkkswQVINMjLQptiu3U4k8qPlCBtwfUgkie9pC_EfaUMaTW1torOwbhy2o8',
+                        'e': 'AQAB',
+                        'use': 'sig',
+                        'alg': 'RS256',
+                        'kid': 'local-jwks-rs256',
+                    },
+                    {
+                        'kty': 'RSA',
+                        'key_ops': ['verify'],
+                        'n': 'uG9Tp3t7OrN6DApyDbl81Ho7vyxxfm2QkNDyAn6JHNmTFn7pXOEUUSIKLvkTXNrHUGzaP3Lon-UPo11_KuOSDUx96fWFp7-sHX7-tJTGB8Bne-d6hDIZWaUWrQSYDdxA6ZY4m6rcYmwU9VbtkzAwxCmz2Eoby66eFnkOpH7tBhTtDkjmskAHyHD-8sDH8hX9UfMZzd2VrG_tTJD2w2VeerLu_lGDBY5TSrFqq8R3rz3n6xud1VwoTDjnsY5ysBqPW7qLimhhQ2iMzpQvjLkW5NUjxTGlPXi5PyR_BbiZBeEtzMgj5n_GqWvKpUs-4B_d-0gOwhFl8Fo-MTtR-4j_cRPgdlhSj_2AlNDEW628qRr1PU-FidgBmNGUmOQoP-jRNfNuBU_BHL8THc0K0-lyGj7pI2Y7DMnnvRIiZCnuotJ246L1yZYDssFEjtA0DqY9CpXxM9VbV6HTfm1lTWyDicX0H4QWt9fF4FrQzCFs4O9Ae27ktBy3N7_WTKCzV9789YXRYSSnr3bGWWMxBD2pxWuefb9yw-JLvf0EAUiRGn5v5lW4yIkRozfq1swLR_Hpv-BZrcu0bcDCn9UB6xpH2fWCDywQUl4RIp_dbbB7_guWSCr9lkkswQVINMjLQptiu3U4k8qPlCBtwfUgkie9pC_EfaUMaTW1torOwbhy2o8',
+                        'e': 'AQAB',
+                        'use': 'sig',
+                        'alg': 'RS384',
+                        'kid': 'local-jwks-rs384',
+                    },
+                    {
+                        'kty': 'RSA',
+                        'key_ops': ['verify'],
+                        'n': 'uG9Tp3t7OrN6DApyDbl81Ho7vyxxfm2QkNDyAn6JHNmTFn7pXOEUUSIKLvkTXNrHUGzaP3Lon-UPo11_KuOSDUx96fWFp7-sHX7-tJTGB8Bne-d6hDIZWaUWrQSYDdxA6ZY4m6rcYmwU9VbtkzAwxCmz2Eoby66eFnkOpH7tBhTtDkjmskAHyHD-8sDH8hX9UfMZzd2VrG_tTJD2w2VeerLu_lGDBY5TSrFqq8R3rz3n6xud1VwoTDjnsY5ysBqPW7qLimhhQ2iMzpQvjLkW5NUjxTGlPXi5PyR_BbiZBeEtzMgj5n_GqWvKpUs-4B_d-0gOwhFl8Fo-MTtR-4j_cRPgdlhSj_2AlNDEW628qRr1PU-FidgBmNGUmOQoP-jRNfNuBU_BHL8THc0K0-lyGj7pI2Y7DMnnvRIiZCnuotJ246L1yZYDssFEjtA0DqY9CpXxM9VbV6HTfm1lTWyDicX0H4QWt9fF4FrQzCFs4O9Ae27ktBy3N7_WTKCzV9789YXRYSSnr3bGWWMxBD2pxWuefb9yw-JLvf0EAUiRGn5v5lW4yIkRozfq1swLR_Hpv-BZrcu0bcDCn9UB6xpH2fWCDywQUl4RIp_dbbB7_guWSCr9lkkswQVINMjLQptiu3U4k8qPlCBtwfUgkie9pC_EfaUMaTW1torOwbhy2o8',
+                        'e': 'AQAB',
+                        'use': 'sig',
+                        'alg': 'RS512',
+                        'kid': 'local-jwks-rs512',
+                    },
+                ]
+            },
+            {'method': 'jkt', 'jkt': '0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I'},
+            False,
+        ),
+    ],
+)
+def test_jwk_thumbprint(jwks, expected_thumbprint, should_fail):
+    thumbprint = validate_presenter_binding(jwks)
+
+    assert thumbprint == expected_thumbprint
