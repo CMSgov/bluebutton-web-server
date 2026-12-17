@@ -546,7 +546,7 @@ def test_authorization_code_grant_type_when_app_is_only_allowed_client_credentia
     redirect_uri = 'com.custom.bluebutton://example.it'
     # create a user
     basic_user('john', '123456')
-    eob_capability = create_capability(EOB_SCOPE, [['GET', '/v/fhir/ExplanationOfBenefit[/]?$']])
+    eob_capability = create_capability(EOB_SCOPE, [['GET', '/v[123]/fhir/ExplanationOfBenefit[/]?$']])
     # create an application and add capabilities
     application = create_application(
         'an app',

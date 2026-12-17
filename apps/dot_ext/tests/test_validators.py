@@ -53,6 +53,7 @@ from apps.dot_ext.validators import (
     validate_url,
 )
 from apps.testclient.utils import _start_url_with_http_or_https
+from apps.versions import Versions
 
 CLIENT_ASSERTION_PAYLOAD = {
     'iss': 'test-client-id',
@@ -1085,7 +1086,7 @@ def test_get_signing_key_failure(
 @pytest.mark.parametrize('validator_class, allowed_auth_type', VALID_VALIDATOR_AND_AUTH_TYPE_PAIRS)
 def test_check_if_call_is_allowed_success(validator_class, allowed_auth_type):
     """Test that a call with a valid version and allowed auth type passes."""
-    version = 3
+    version = Versions.V3
     validator = make_validator(validator_class)
     # Override sample application/request values for testing
     validator.app.allowed_auth_type = allowed_auth_type
@@ -1115,7 +1116,7 @@ def test_check_if_call_is_allowed_invalid_version(validator_class, allowed_auth_
 @pytest.mark.parametrize('validator_class, allowed_auth_type', INVALID_VALIDATOR_AND_AUTH_TYPE_PAIRS)
 def test_check_if_call_is_allowed_forbidden_auth_type(validator_class, allowed_auth_type):
     """Test that a call with a forbidden auth type returns a FORBIDDEN response."""
-    version = 3
+    version = Versions.V3
     validator = make_validator(validator_class)
     validator.app.allowed_auth_type = allowed_auth_type
     expected_message = 'This application, new_app, does not yet have access to this authorization method.'
