@@ -1,8 +1,9 @@
 from django.contrib import admin
-from django.urls import re_path
+from django.urls import path, re_path
 from waffle.decorators import waffle_switch
 
 from apps.fhir.bluebutton.views.audit_event import AuditEventView, ReadViewAuditEventView
+from apps.fhir.bluebutton.views.coverage_eligibility_request import CoverageEligibilityRequestView
 from apps.fhir.bluebutton.views.insurancecard import DigitalInsuranceCardView
 from apps.fhir.bluebutton.views.read import (
     ReadViewCoverage,
@@ -70,5 +71,11 @@ urlpatterns = [
         r'AuditEvent[/]?',
         waffle_switch('enable_auditevents')(waffle_switch('v3_endpoints')(AuditEventView.as_view(version=3))),
         name='bb_oauth_fhir_audit_event_search',
+    ),
+    # HETS Endpoint, no re_path as we only will accept this URL exactly
+    path(
+        'CoverageEligibilityRequest/$submit',
+        CoverageEligibilityRequestView.as_view(version=3),
+        name='bb_oauth_fhir_coverage_eligibility_request',
     ),
 ]
