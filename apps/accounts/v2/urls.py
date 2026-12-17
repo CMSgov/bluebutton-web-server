@@ -6,7 +6,7 @@ from django.contrib.auth.views import (
     PasswordResetDoneView,
     PasswordResetView,
 )
-from django.urls import path, re_path
+from django.urls import path, re_path, reverse_lazy
 from waffle.decorators import waffle_switch
 
 from apps.accounts.views.api_profile import my_profile
@@ -55,6 +55,8 @@ urlpatterns = [
                 email_template_name='email/email-password-forgot-link.txt',
                 html_email_template_name='email/email-password-forgot-link.html',
                 from_email=settings.DEFAULT_FROM_EMAIL,
+                success_url=reverse_lazy('password_reset_done_v2'),
+                extra_email_context={'password_reset_confirm_url': 'password_reset_confirm_v2'},
             )
         ),
         name='forgot_password_v2',
@@ -69,7 +71,10 @@ urlpatterns = [
     re_path(
         r'^password-reset-confirm/(?P<uidb64>[0-9A-Za-z_\-]+)/(?P<token>[0-9A-Za-z]{1,13}-[0-9A-Za-z]{1,50})/$',
         waffle_switch('login')(
-            PasswordResetConfirmView.as_view(template_name='registration/password_forgot_reset_confirm_form.html')
+            PasswordResetConfirmView.as_view(
+                template_name='registration/password_forgot_reset_confirm_form.html',
+                success_url=reverse_lazy('password_reset_complete_v2'),
+            )
         ),
         name='password_reset_confirm_v2',
     ),

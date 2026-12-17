@@ -3,11 +3,14 @@ from django.http import HttpRequest
 from django.test import TestCase
 from django.test.client import Client
 from django.urls import reverse
+from waffle.testutils import override_switch
 
 from apps.accounts.models import UserProfile
 from apps.constants import USER_TYPE_DEV
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class CheckCaseInsensitiveUsernameTestCase(TestCase):
     """
     Test  username is always forces to lowercase.
@@ -60,3 +63,15 @@ class CheckCaseInsensitiveUsernameTestCase(TestCase):
         response = self.client.post(url, form_data, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'fred@example.com')
+
+    def test_settings_redirects_to_v2(self):
+        self.client.force_login(User.objects.get(username='fred@example.com'))
+        form_data = {
+            'username': 'fred@example.com',
+            'email': 'fred@example.com',
+            'first_name': 'Fred',
+            'last_name': 'Flinstone',
+            'organization_name': 'Flinstone INC.',
+        }
+        response = self.client.post(reverse('account_settings_v2'), form_data)
+        self.assertRedirects(response, reverse('account_settings_v2'))

@@ -408,7 +408,7 @@ class TestTokenResponseFields(BaseApiTest):
                 mock_authenticate_and_validate_token.return_value = (self.mock_val_auth_jwt_response, IDME_LOWER_ISS)
 
                 # Mock patient match result
-                # is_patient_match_found expects at least 2 entries in successful match
+                # get_matching_patients expects at least 1 patient entry in successful match
                 mock_get_patient.return_value = {
                     'type': 'searchset',
                     'entry': [
@@ -543,6 +543,7 @@ class TestTokenResponseFields(BaseApiTest):
 
 
 @pytest.mark.integration
+@override_switch('enable_v2', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_client_credentials_returns_patient_match_not_found_401_integration(
     create_application, create_capability, basic_user

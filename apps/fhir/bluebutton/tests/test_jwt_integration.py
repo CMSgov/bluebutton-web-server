@@ -639,6 +639,8 @@ def test_clear_integration_flow(driver, basic_user, create_application, create_c
         ),
     ],
 )
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 @override_switch('asymmetric_auth_validation', active=True)
 @override_switch('v3_endpoints', active=True)
 def test_asymmetric_auth_flow_integration(
