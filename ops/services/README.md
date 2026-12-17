@@ -14,7 +14,8 @@ ops/services/
 ├── 10-cluster/                 # ECS Fargate Cluster
 ├── 20-microservices/           # ECS Services, ALB, IAM, Auto-scaling
 ├── 30-monitors/                # Datadog monitors
-└── 40-dashboards/              # Datadog dashboards
+├── 40-dashboards/              # Datadog dashboards
+└── 50-insights/                # perf_mon → Firehose → S3/Athena weekly metrics (moved from BFD)
 ```
 
 ## Symlinked Root Configuration
@@ -25,6 +26,7 @@ Each service directory contains a symlink to `root.tofu.tf`:
 01-config/tofu.tf        -> ../root.tofu.tf
 10-cluster/tofu.tf       -> ../root.tofu.tf
 20-microservices/tofu.tf -> ../root.tofu.tf
+50-insights/tofu.tf      -> ../root.tofu.tf
 ```
 
 30-monitors and 40-dashboards do not contain the symlinked tofu file because they
@@ -47,6 +49,7 @@ Each service defines its own `local.env = terraform.workspace` and `local.servic
 | `20-` | microservices | ECS Services, ALB, IAM | 01-config, 10-cluster |
 | `30-` | monitors | Datadog monitors | all previous |
 | `40-` | dashboards | Datadog dashboards | all previous |
+| `50-` | insights | perf_mon pipeline + weekly Athena tables (QuickSight/CDAP) | 01-config (SSM target_env), 20-microservices (log groups, SNS topic) |
 
 ## Initialize a Service
 
@@ -65,7 +68,7 @@ tofu workspace select test
 
 ```bash
 # Deploy in dependency order
-for dir in 00-bootstrap 01-config 10-cluster 20-microservices 30-monitors 40-dashboards; do
+for dir in 00-bootstrap 01-config 10-cluster 20-microservices 30-monitors 40-dashboards 50-insights; do
   echo "=== Deploying $dir ==="
   (cd $dir && tofu apply -auto-approve)
 done
@@ -182,6 +185,18 @@ Datadog dashboards using the CDAP shared dashboards module.
 
 - **Datadog dashboard** using CDAP's pattern
 
+---
+
+### 50-insights
+
+BB2 Insights metrics pipeline, moved off the BFD legacy account. The app's `perf_mon` log group feeds a
+Firehose delivery stream, raw events land in S3, and a weekly Lambda builds the `{env}_global_state*` tables
+in Athena (exported as `latest_*.csv` to the CDAP 550-insights bucket for QuickSight dashboards).
+
+**Resources:** KMS key + S3 bucket, Glue db/table (partition projection), Athena workgroup, Firehose +
+processor Lambda, weekly Lambda + EventBridge schedule, and CloudWatch alarms. Sandbox reuses prod's shared
+resources, so **apply prod before sandbox**. See [`50-insights/README.md`](50-insights/README.md) for the runbook.
+
 ## Backend Configuration
 
 - **Bucket:** `bb-{bucket_env}-app-config` (sandbox uses prod bucket)
@@ -203,7 +218,7 @@ Managed via OpenTofu workspaces:
 
 ```bash
 cd ops/services
-for dir in 00-bootstrap 01-config 10-cluster 20-microservices 30-monitors 40-dashboards; do
+for dir in 00-bootstrap 01-config 10-cluster 20-microservices 30-monitors 40-dashboards 50-insights; do
   echo "=== Validating $dir ==="
   (cd $dir && tofu validate)
 done

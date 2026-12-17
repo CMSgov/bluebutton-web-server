@@ -1,0 +1,1402 @@
+[
+ {
+  "name": "time_of_event",
+  "type": "string"
+ },
+ {
+  "name": "instance_id",
+  "type": "string"
+ },
+ {
+  "name": "image_id",
+  "type": "string"
+ },
+ {
+  "name": "component",
+  "type": "string"
+ },
+ {
+  "name": "vpc",
+  "type": "string"
+ },
+ {
+  "name": "log_name",
+  "type": "string"
+ },
+ {
+  "name": "type",
+  "type": "string"
+ },
+ {
+  "name": "group_timestamp",
+  "type": "string"
+ },
+ {
+  "name": "real_bene_cnt",
+  "type": "int"
+ },
+ {
+  "name": "synth_bene_cnt",
+  "type": "int"
+ },
+ {
+  "name": "global_apps_active_cnt",
+  "type": "int"
+ },
+ {
+  "name": "global_apps_inactive_cnt",
+  "type": "int"
+ },
+ {
+  "name": "global_apps_require_demographic_scopes_cnt",
+  "type": "int"
+ },
+ {
+  "name": "id",
+  "type": "string"
+ },
+ {
+  "name": "name",
+  "type": "string"
+ },
+ {
+  "name": "created",
+  "type": "string"
+ },
+ {
+  "name": "updated",
+  "type": "string"
+ },
+ {
+  "name": "active",
+  "type": "boolean"
+ },
+ {
+  "name": "first_active",
+  "type": "string"
+ },
+ {
+  "name": "last_active",
+  "type": "string"
+ },
+ {
+  "name": "require_demographic_scopes",
+  "type": "boolean"
+ },
+ {
+  "name": "user_id",
+  "type": "int"
+ },
+ {
+  "name": "user_username",
+  "type": "string"
+ },
+ {
+  "name": "user_date_joined",
+  "type": "string"
+ },
+ {
+  "name": "user_last_login",
+  "type": "string"
+ },
+ {
+  "name": "user_organization",
+  "type": "string"
+ },
+ {
+  "name": "crosswalk_real_bene_count",
+  "type": "int"
+ },
+ {
+  "name": "crosswalk_synthetic_bene_count",
+  "type": "int"
+ },
+ {
+  "name": "crosswalk_table_count",
+  "type": "int"
+ },
+ {
+  "name": "crosswalk_archived_table_count",
+  "type": "int"
+ },
+ {
+  "name": "crosswalk_bene_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "grant_real_bene_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_synthetic_bene_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_table_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_archived_table_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "grant_real_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_synthetic_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_deduped_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "grantarchived_real_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "grantarchived_synthetic_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "grantarchived_deduped_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "grant_and_archived_real_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_and_archived_synthetic_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "grant_and_archived_deduped_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "token_real_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "token_synthetic_bene_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "token_table_count",
+  "type": "int"
+ },
+ {
+  "name": "token_archived_table_count",
+  "type": "int"
+ },
+ {
+  "name": "token_deduped_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "global_state_metrics_total_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "token_real_bene_count",
+  "type": "int"
+ },
+ {
+  "name": "token_synthetic_bene_count",
+  "type": "int"
+ },
+ {
+  "name": "cw_log_event_id",
+  "type": "string"
+ },
+ {
+  "name": "action",
+  "type": "string"
+ },
+ {
+  "name": "access_token",
+  "type": "string"
+ },
+ {
+  "name": "scopes",
+  "type": "string"
+ },
+ {
+  "name": "application",
+  "type": "struct<id:string,name:string,user:struct<id:string,username:string>,data_access_type:string,end_date:string>"
+ },
+ {
+  "name": "user",
+  "type": "string"
+ },
+ {
+  "name": "crosswalk",
+  "type": "struct<id:int,user_hicn_hash:string,user_mbi_hash:string,fhir_id:string,user_id_type:string,user_mbi:string,fhir_id_v2:string,fhir_id_v3:string>"
+ },
+ {
+  "name": "request_uuid",
+  "type": "string"
+ },
+ {
+  "name": "auth_uuid",
+  "type": "string"
+ },
+ {
+  "name": "auth_app_id",
+  "type": "string"
+ },
+ {
+  "name": "auth_app_name",
+  "type": "string"
+ },
+ {
+  "name": "auth_client_id",
+  "type": "string"
+ },
+ {
+  "name": "auth_pkce_method",
+  "type": "string"
+ },
+ {
+  "name": "auth_grant_type",
+  "type": "string"
+ },
+ {
+  "name": "access_token_hash",
+  "type": "string"
+ },
+ {
+  "name": "app_id",
+  "type": "string"
+ },
+ {
+  "name": "app_name",
+  "type": "string"
+ },
+ {
+  "name": "dev_id",
+  "type": "string"
+ },
+ {
+  "name": "dev_name",
+  "type": "string"
+ },
+ {
+  "name": "location",
+  "type": "string"
+ },
+ {
+  "name": "size",
+  "type": "int"
+ },
+ {
+  "name": "start_time",
+  "type": "string"
+ },
+ {
+  "name": "end_time",
+  "type": "string"
+ },
+ {
+  "name": "elapsed",
+  "type": "double"
+ },
+ {
+  "name": "ip_addr",
+  "type": "string"
+ },
+ {
+  "name": "req_post_grant_type",
+  "type": "string"
+ },
+ {
+  "name": "req_header_accept_encoding",
+  "type": "string"
+ },
+ {
+  "name": "req_header_content_length",
+  "type": "string"
+ },
+ {
+  "name": "req_header_content_type",
+  "type": "string"
+ },
+ {
+  "name": "req_header_host",
+  "type": "string"
+ },
+ {
+  "name": "path",
+  "type": "string"
+ },
+ {
+  "name": "request_method",
+  "type": "string"
+ },
+ {
+  "name": "request_scheme",
+  "type": "string"
+ },
+ {
+  "name": "response_code",
+  "type": "int"
+ },
+ {
+  "name": "resp_fhir_id",
+  "type": "string"
+ },
+ {
+  "name": "resp_expires_in",
+  "type": "int"
+ },
+ {
+  "name": "resp_token_type",
+  "type": "string"
+ },
+ {
+  "name": "resp_scope",
+  "type": "string"
+ },
+ {
+  "name": "resp_refresh_token_hash",
+  "type": "string"
+ },
+ {
+  "name": "resp_access_token_hash",
+  "type": "string"
+ },
+ {
+  "name": "resp_access_token_scopes",
+  "type": "string"
+ },
+ {
+  "name": "resp_app_id",
+  "type": "int"
+ },
+ {
+  "name": "resp_app_name",
+  "type": "string"
+ },
+ {
+  "name": "resp_app_require_demographic_scopes",
+  "type": "boolean"
+ },
+ {
+  "name": "resp_dev_id",
+  "type": "int"
+ },
+ {
+  "name": "resp_dev_name",
+  "type": "string"
+ },
+ {
+  "name": "resp_user_id",
+  "type": "int"
+ },
+ {
+  "name": "resp_user_username",
+  "type": "string"
+ },
+ {
+  "name": "uuid",
+  "type": "string"
+ },
+ {
+  "name": "fhir_id",
+  "type": "string"
+ },
+ {
+  "name": "api_ver",
+  "type": "string"
+ },
+ {
+  "name": "includeaddressfields",
+  "type": "string"
+ },
+ {
+  "name": "code",
+  "type": "int"
+ },
+ {
+  "name": "req_user_id",
+  "type": "int"
+ },
+ {
+  "name": "req_user_username",
+  "type": "string"
+ },
+ {
+  "name": "req_fhir_id",
+  "type": "string"
+ },
+ {
+  "name": "access_token_scopes",
+  "type": "string"
+ },
+ {
+  "name": "access_token_id",
+  "type": "int"
+ },
+ {
+  "name": "app_require_demographic_scopes",
+  "type": "boolean"
+ },
+ {
+  "name": "fhir_bundle_type",
+  "type": "string"
+ },
+ {
+  "name": "fhir_resource_id",
+  "type": "string"
+ },
+ {
+  "name": "fhir_resource_type",
+  "type": "string"
+ },
+ {
+  "name": "fhir_attribute_count",
+  "type": "int"
+ },
+ {
+  "name": "fhir_entry_count",
+  "type": "int"
+ },
+ {
+  "name": "fhir_total",
+  "type": "int"
+ },
+ {
+  "name": "req_qparam_count",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_patient",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_startindex",
+  "type": "string"
+ },
+ {
+  "name": "req_header_user_agent",
+  "type": "string"
+ },
+ {
+  "name": "req_header_referrer",
+  "type": "string"
+ },
+ {
+  "name": "auth_require_demographic_scopes",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-originalquerytimestamp",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-originalqueryid",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-originalquerycounter",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-beneficiaryid",
+  "type": "string"
+ },
+ {
+  "name": "keep-alive",
+  "type": "string"
+ },
+ {
+  "name": "x-forwarded-proto",
+  "type": "string"
+ },
+ {
+  "name": "x-forwarded-host",
+  "type": "string"
+ },
+ {
+  "name": "x-forwarded-for",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-originalurl",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-originalquery",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-backendcall",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-backendresponse",
+  "type": "int"
+ },
+ {
+  "name": "mesg",
+  "type": "string"
+ },
+ {
+  "name": "log_event",
+  "type": "struct<id:string,timestamp:bigint,message:string>"
+ },
+ {
+  "name": "auth_crosswalk_action",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_client_id",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_response_type",
+  "type": "string"
+ },
+ {
+  "name": "req_app_name",
+  "type": "string"
+ },
+ {
+  "name": "req_app_id",
+  "type": "string"
+ },
+ {
+  "name": "auth_token",
+  "type": "string"
+ },
+ {
+  "name": "sub",
+  "type": "string"
+ },
+ {
+  "name": "sls_status",
+  "type": "string"
+ },
+ {
+  "name": "sls_status_mesg",
+  "type": "string"
+ },
+ {
+  "name": "sls_signout_status_code",
+  "type": "int"
+ },
+ {
+  "name": "sls_token_status_code",
+  "type": "int"
+ },
+ {
+  "name": "sls_userinfo_status_code",
+  "type": "int"
+ },
+ {
+  "name": "sls_validate_signout_status_code",
+  "type": "int"
+ },
+ {
+  "name": "sls_mbi_format_valid",
+  "type": "boolean"
+ },
+ {
+  "name": "sls_mbi_format_msg",
+  "type": "string"
+ },
+ {
+  "name": "sls_mbi_format_synthetic",
+  "type": "boolean"
+ },
+ {
+  "name": "sls_hicn_hash",
+  "type": "string"
+ },
+ {
+  "name": "sls_mbi_hash",
+  "type": "string"
+ },
+ {
+  "name": "mbi_hash",
+  "type": "string"
+ },
+ {
+  "name": "hicn_hash",
+  "type": "string"
+ },
+ {
+  "name": "match_found",
+  "type": "boolean"
+ },
+ {
+  "name": "hash_lookup_type",
+  "type": "string"
+ },
+ {
+  "name": "hash_lookup_mesg",
+  "type": "string"
+ },
+ {
+  "name": "subject",
+  "type": "string"
+ },
+ {
+  "name": "crosswalk_before",
+  "type": "struct<id:int,user_hicn_hash:string,user_mbi_hash:string,fhir_id:string,user_id_type:string,fhir_id_v2:string,fhir_id_v3:string>"
+ },
+ {
+  "name": "status",
+  "type": "string"
+ },
+ {
+  "name": "hicn_updated",
+  "type": "boolean"
+ },
+ {
+  "name": "mbi_updated",
+  "type": "boolean"
+ },
+ {
+  "name": "mbi_updated_from_null",
+  "type": "boolean"
+ },
+ {
+  "name": "req_refresh_token_hash",
+  "type": "string"
+ },
+ {
+  "name": "req_access_token_hash",
+  "type": "string"
+ },
+ {
+  "name": "req_grant_type",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_lastupdated",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_beneficiary",
+  "type": "string"
+ },
+ {
+  "name": "auth_share_demographic_scopes",
+  "type": "string"
+ },
+ {
+  "name": "auth_status",
+  "type": "string"
+ },
+ {
+  "name": "auth_status_code",
+  "type": "int"
+ },
+ {
+  "name": "share_demographic_scopes",
+  "type": "string"
+ },
+ {
+  "name": "allow",
+  "type": "boolean"
+ },
+ {
+  "name": "access_token_delete_cnt",
+  "type": "int"
+ },
+ {
+  "name": "refresh_token_delete_cnt",
+  "type": "int"
+ },
+ {
+  "name": "data_access_grant_delete_cnt",
+  "type": "int"
+ },
+ {
+  "name": "req_client_id",
+  "type": "string"
+ },
+ {
+  "name": "req_response_type",
+  "type": "string"
+ },
+ {
+  "name": "req_redirect_uri",
+  "type": "string"
+ },
+ {
+  "name": "req_scope",
+  "type": "string"
+ },
+ {
+  "name": "req_share_demographic_scopes",
+  "type": "string"
+ },
+ {
+  "name": "req_allow",
+  "type": "string"
+ },
+ {
+  "name": "username",
+  "type": "string"
+ },
+ {
+  "name": "user_mbi_hash",
+  "type": "string"
+ },
+ {
+  "name": "user_hicn_hash",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam__count",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_format",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_type",
+  "type": "string"
+ },
+ {
+  "name": "req_code_challenge_method",
+  "type": "string"
+ },
+ {
+  "name": "message",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam__id",
+  "type": "string"
+ },
+ {
+  "name": "elapsed_time",
+  "type": "double"
+ },
+ {
+  "name": "age",
+  "type": "int"
+ },
+ {
+  "name": "limit_on_delete",
+  "type": "int"
+ },
+ {
+  "name": "simulation",
+  "type": "boolean"
+ },
+ {
+  "name": "deleted_count",
+  "type": "int"
+ },
+ {
+  "name": "token_real_bene_app_pair_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "token_synthetic_bene_app_pair_deduped_count",
+  "type": "int"
+ },
+ {
+  "name": "global_developer_count",
+  "type": "int"
+ },
+ {
+  "name": "global_developer_with_registered_app_count",
+  "type": "int"
+ },
+ {
+  "name": "global_developer_with_first_api_call_count",
+  "type": "int"
+ },
+ {
+  "name": "global_developer_distinct_organization_name_count",
+  "type": "int"
+ },
+ {
+  "name": "global_developer_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "global_beneficiary_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_eq_1_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_eq_1_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_eq_2_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_eq_2_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_eq_3_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_eq_3_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_eq_4thru5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_eq_4thru5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_gt_5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_gt_5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_eq_1_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_eq_1_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_eq_2_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_eq_2_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_eq_3_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_eq_3_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_eq_4thru5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_eq_4thru5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_gt_5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_gt_5_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "global_beneficiary_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_grant_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_grant_or_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_or_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_or_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_grant_and_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_and_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_and_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_grant_not_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_not_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_not_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_archived_not_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_archived_not_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_archived_not_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_token_count",
+  "type": "string"
+ },
+ {
+  "name": "global_beneficiary_token_archived_count",
+  "type": "string"
+ },
+ {
+  "name": "global_beneficiary_real_token_archived_count",
+  "type": "string"
+ },
+ {
+  "name": "global_beneficiary_synthetic_token_archived_count",
+  "type": "string"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_eq_6thru8_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_eq_6thru8_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_eq_9thru13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_eq_9thru13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_to_apps_gt_13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_to_apps_gt_13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_eq_6thru8_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_eq_6thru8_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_eq_9thru13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_eq_9thru13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_grant_archived_to_apps_gt_13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_grant_archived_to_apps_gt_13_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_real_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_synthetic_grant_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_grant_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_real_grant_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_synthetic_grant_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_grant_vs_archived_difference_total_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_real_grant_vs_archived_difference_total_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_synthetic_grant_vs_archived_difference_total_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_archived_vs_grant_difference_total_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_real_archived_vs_grant_difference_total_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_synthetic_archived_vs_grant_difference_total_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_app_pair_counts_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "user_name",
+  "type": "string"
+ },
+ {
+  "name": "org_name",
+  "type": "string"
+ },
+ {
+  "name": "req_header_bluebutton_sdk",
+  "type": "string"
+ },
+ {
+  "name": "req_header_bluebutton_sdk_version",
+  "type": "string"
+ },
+ {
+  "name": "auth_app_data_access_type",
+  "type": "string"
+ },
+ {
+  "name": "auth_app_end_date",
+  "type": "string"
+ },
+ {
+  "name": "data_access_type",
+  "type": "string"
+ },
+ {
+  "name": "end_date",
+  "type": "string"
+ },
+ {
+  "name": "user_limit_data_access",
+  "type": "boolean"
+ },
+ {
+  "name": "application_id",
+  "type": "int"
+ },
+ {
+  "name": "application_name",
+  "type": "string"
+ },
+ {
+  "name": "data_access_type_old",
+  "type": "string"
+ },
+ {
+  "name": "data_access_type_new",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam_lang",
+  "type": "string"
+ },
+ {
+  "name": "auth_language",
+  "type": "string"
+ },
+ {
+  "name": "data_facilitator_end_user",
+  "type": "string"
+ },
+ {
+  "name": "internal_application_labels",
+  "type": "string"
+ },
+ {
+  "name": "fhir_id_v2",
+  "type": "string"
+ },
+ {
+  "name": "fhir_id_v3",
+  "type": "string"
+ },
+ {
+  "name": "req_fhir_id_v2",
+  "type": "string"
+ },
+ {
+  "name": "bfd_version",
+  "type": "int"
+ },
+ {
+  "name": "req_fhir_id_v3",
+  "type": "string"
+ },
+ {
+  "name": "patient",
+  "type": "string"
+ },
+ {
+  "name": "patient_match_found",
+  "type": "boolean"
+ },
+ {
+  "name": "allowed_auth_type_old",
+  "type": "string"
+ },
+ {
+  "name": "allowed_auth_type_new",
+  "type": "string"
+ },
+ {
+  "name": "auth_share_samhsa_data",
+  "type": "string"
+ },
+ {
+  "name": "share_samhsa_data",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam__source",
+  "type": "string"
+ },
+ {
+  "name": "req_qparam__tag",
+  "type": "string"
+ },
+ {
+  "name": "csp",
+  "type": "string"
+ },
+ {
+  "name": "bene_cnt_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "real_bene_grant_cnt",
+  "type": "int"
+ },
+ {
+  "name": "synth_bene_grant_cnt",
+  "type": "int"
+ },
+ {
+  "name": "bene_grant_cnt_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "real_bene_token_distinct_cnt",
+  "type": "int"
+ },
+ {
+  "name": "synth_bene_token_distinct_cnt",
+  "type": "int"
+ },
+ {
+  "name": "bene_token_distinct_cnt_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "real_bene_grant_distinct_cnt",
+  "type": "int"
+ },
+ {
+  "name": "synth_bene_grant_distinct_cnt",
+  "type": "int"
+ },
+ {
+  "name": "bene_grant_distinct_cnt_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "real_bene_grant_arch_distinct_cnt",
+  "type": "int"
+ },
+ {
+  "name": "synth_bene_grant_arch_distinct_cnt",
+  "type": "int"
+ },
+ {
+  "name": "bene_grant_arch_distinct_cnt_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "real_bene_grant_and_arch_union_cnt",
+  "type": "int"
+ },
+ {
+  "name": "synth_bene_grant_and_arch_union_cnt",
+  "type": "int"
+ },
+ {
+  "name": "bene_grant_and_arch_union_cnt_elapsed",
+  "type": "double"
+ },
+ {
+  "name": "bluebutton-userid",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-application",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-applicationid",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-developerid",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-developer",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-user",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-applicationdataaccesstype",
+  "type": "string"
+ },
+ {
+  "name": "bluebutton-applicationenddate",
+  "type": "string"
+ },
+ {
+  "name": "global_beneficiary_token_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_token_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_token_or_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_token_or_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_token_or_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_token_and_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_token_and_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_token_and_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_token_not_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_token_not_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_token_not_archived_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_archived_not_token_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_real_archived_not_token_count",
+  "type": "int"
+ },
+ {
+  "name": "global_beneficiary_synthetic_archived_not_token_count",
+  "type": "int"
+ },
+ {
+  "name": "req_header_accept_language",
+  "type": "string"
+ },
+ {
+  "name": "language",
+  "type": "string"
+ },
+ {
+  "name": "msg",
+  "type": "string"
+ }
+]
