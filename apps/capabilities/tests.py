@@ -132,7 +132,7 @@ class TestTokenHasProtectedCapabilityScopesSwitchFalse(TestCase):
         self.assertTrue(perm.has_permission(request, None))
 
 
-CER_SUBMIT = 'patient/__coverage-eligibility.submit'
+CER_SUBMIT = '__coverage-eligibility.submit'
 CER_PATH = '/v3/fhir/CoverageEligibilityRequest'
 CER_SUBMIT_PATH = CER_PATH + '/$submit'
 
@@ -142,7 +142,7 @@ CER_SUBMIT_PATH = CER_PATH + '/$submit'
 @pytest.mark.parametrize(
     'scope, method, path, expected',
     [
-        (CER_SUBMIT, 'GET', CER_SUBMIT_PATH, True),
+        (CER_SUBMIT, 'GET', CER_SUBMIT_PATH, False),
         (CER_SUBMIT, 'POST', CER_SUBMIT_PATH, True),
         (CER_SUBMIT, 'POST', CER_SUBMIT_PATH + '/', True),
         (CER_SUBMIT, 'GET', CER_PATH, False),
