@@ -29,7 +29,7 @@ JWT_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion'
 ASYMMETRIC_AUTH_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
 # Required params for the Smart Permission Ticket flow
 SMART_PERMISSION_TICKET_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['subject_token', 'subject_token_type']
-SUBJECT_TOKEN_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + [
+SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + [
     'iat',
     'aud_type',
     'ticket_type',

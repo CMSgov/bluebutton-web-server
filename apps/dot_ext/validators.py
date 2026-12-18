@@ -55,7 +55,7 @@ from apps.dot_ext.constants import (
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
-    SUBJECT_TOKEN_FIELDS,
+    SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
@@ -956,7 +956,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                     audience=host + reverse('oauth2_provider_v3:token-v3'),
                     leeway=timedelta(minutes=1),
                     options={
-                        'require': SUBJECT_TOKEN_FIELDS,
+                        'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
                     },
                     algorithms=ACCEPTED_JWT_ALGORITHMS,
                 )
@@ -979,11 +979,11 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 raise InvalidRequestError
 
             if payload.get('aud_type') != JWT_AUD_TYPE:
-                self._log_failure(error_message='JWT aud_type is not resource_server')
+                self._log_failure(error_message=f'JWT aud_type is not {JWT_AUD_TYPE}')
                 raise InvalidRequestError
 
             if payload.get('ticket_type') != JWT_TICKET_TYPE:
-                self._log_failure(error_message='JWT ticket_type is not patient-self-access-v1')
+                self._log_failure(error_message=f'JWT ticket_type is not {JWT_TICKET_TYPE}')
                 raise InvalidRequestError
 
             if payload.get('presenter_binding').get('method') != 'jkt' or not payload.get('presenter_binding').get(
