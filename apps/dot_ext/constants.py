@@ -19,10 +19,6 @@ HEADERS = {
 }
 PRINTABLE_SPECIAL_ASCII = '!"#$%&\'()*+,-/:;=?@[\\]^_`{|}~'
 
-ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp']
-# CAN Flow also requires the 'extensions' claim (smart extension)
-CAN_REQUIRED_CLAIM_FIELDS = ASYMMETRIC_AUTH_REQUIRED_CLAIM_FIELDS + ['extensions']
-CAN_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion', 'scope']
 # Required claim fields for JWT-based flows (common to all)
 CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp']
 # Client Credentials Flow also requires the 'extensions' claim (smart extension)
@@ -30,7 +26,9 @@ CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELD
 # Required params for JWT-based flows (common to all)
 JWT_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion', 'scope']
 # Required params based upon spec here: https://hl7.org/fhir/smart-app-launch/STU2.2/app-launch.html
-ASYMMETRIC_AUTH_REQUIRED_PARAMS = CAN_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
+ASYMMETRIC_AUTH_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
+# Required params for the Smart Permission Ticket flow
+SMART_PERMISSION_TICKET_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['subject_token', 'subject_token_type']
 
 ENCRYPTION_TYPES = {
     'EC': ['crv', 'kty', 'x', 'y'],
@@ -38,10 +36,6 @@ ENCRYPTION_TYPES = {
     'oct': ['k', 'kty'],
     'OKP': ['crv', 'kty', 'x'],
 }
-
-ASYMMETRIC_AUTH_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
-# Required params for the Smart Permission Ticket flow
-SMART_PERMISSION_TICKET_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['subject_token', 'subject_token_type']
 
 # List of value keys that are being tracked via request.session
 SESSION_AUTH_FLOW_TRACE_KEYS = [
