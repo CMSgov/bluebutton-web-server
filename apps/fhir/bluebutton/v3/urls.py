@@ -19,6 +19,12 @@ from apps.fhir.bluebutton.views.search import (
 admin.autodiscover()
 
 urlpatterns = [
+    # HETS Endpoint, no re_path as we only will accept this URL exactly
+    path(
+        'CoverageEligibilityRequest/$submit',
+        CoverageEligibilityRequestView.as_view(),
+        name='bb_oauth_fhir_coverage_eligibility_request',
+    ),
     # C4DIC
     # Digital Insurance Card View
     re_path(
@@ -71,11 +77,5 @@ urlpatterns = [
         r'AuditEvent[/]?',
         waffle_switch('enable_auditevents')(waffle_switch('v3_endpoints')(AuditEventView.as_view(version=3))),
         name='bb_oauth_fhir_audit_event_search',
-    ),
-    # HETS Endpoint, no re_path as we only will accept this URL exactly
-    path(
-        'CoverageEligibilityRequest/$submit',
-        CoverageEligibilityRequestView,
-        name='bb_oauth_fhir_coverage_eligibility_request',
     ),
 ]
