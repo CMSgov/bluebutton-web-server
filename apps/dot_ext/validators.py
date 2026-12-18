@@ -53,6 +53,7 @@ from apps.dot_ext.constants import (
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
+    SUBJECT_TOKEN_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
@@ -933,13 +934,10 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             self._log_failure(error_message='Multiple matching signing keys found')
             raise InvalidRequestError
         else:
-            presenter_binding_is_valid = self._validate_presenter_binding(keys_list[0], self._get_presenter_binding)
-            if not presenter_binding_is_valid:
-                self._log_failure(error_message='Presenter binding does not match JWK thumbprint')
-                raise InvalidRequestError
+            self._calculate_thumbprint(keys_list[0])
             return keys_list[0]
 
-    def _validate_presenter_binding(self, jwk: dict, presenter_binding: dict) -> bool:
+    def _calculate_thumbprint(self, jwk: dict) -> str:
         """Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary."""
         kty = jwk.get('kty')
         if kty not in ENCRYPTION_TYPES:
@@ -954,7 +952,62 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
 
         digest = hashlib.sha256(canonical).digest()
         thumbprint = base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
-        return thumbprint == presenter_binding.jwt
+        return thumbprint
 
-    def _get_presenter_binding(self):
-        return (self.request.post.get('subject_token')).presenter_binding
+    def _decode_and_validate_subject_token(self, signing_key) -> dict:
+        """
+        Validates and decodes a client assertion JWT token using the provided JWKS client. Used in client_credentials flow for CAN tokens
+        and asymmetric auth flow.
+
+        Args:
+            client_assertion (str): The JWT token/client assertion to validate and decode.
+            jwks_uri (str): The JWKS URI to fetch the signing key.
+
+        Raises:
+            InvalidRequestError: If the token is invalid or any validation checks fail.
+
+        Returns:
+            dict: The decoded JWT payload.
+        """
+        waffle_switch = self._get_waffle_switch()
+        if waffle.switch_is_active(waffle_switch):
+            # Get the signing key from the JWKS URI
+            host = _start_url_with_http_or_https(settings.HOSTNAME_URL)
+            try:
+                # pyjwt (decode_complete) handles:
+                # header - alg in allowed alg list, kid present
+                # payload - iss and sub being the client id, aud being token endpoint, exp and jti present
+                data = jwt.decode_complete(
+                    self.client_assertion,
+                    signing_key,
+                    issuer=self.app.client_id,
+                    subject=self.app.client_id,
+                    audience=host + reverse('oauth2_provider_v3:token-v3'),
+                    leeway=timedelta(minutes=1),
+                    options={
+                        'require': SUBJECT_TOKEN_FIELDS,
+                    },
+                    algorithms=CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS,
+                )
+            except jwt.PyJWTError as e:
+                self._log_failure(error_message=f'"subject_token JWT decode failed: {e}')
+                raise InvalidRequestError
+
+            payload, header = data.get('payload'), data.get('header')
+
+            if not payload or not header or header.get('typ') != 'JWT':
+                self._log_failure(error_message='Malformed JWT')
+                raise InvalidRequestError
+
+            if not cache.add(f'{payload.get("iss")}-{payload.get("jti")}', 'sentinel', 300):
+                self._log_failure(error_message='jti/iss combo replay')
+                raise InvalidRequestError
+
+            if payload.get('exp') - datetime.now(timezone.utc).timestamp() > 300:
+                self._log_failure(error_message='JWT exp is longer than 5 minutes away')
+                raise InvalidRequestError
+
+        else:
+            payload = jwt.decode(self.client_assertion, options={'verify_signature': False})
+
+        return payload
