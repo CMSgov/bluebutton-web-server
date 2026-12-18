@@ -10,11 +10,11 @@ from django.urls import reverse
 from waffle.testutils import override_switch
 
 from apps.constants import (
+    ACCEPTED_JWT_ALGORITHMS,
     AUTH_SIGNING_ALG_ES384,
     AUTH_SIGNING_ALG_RS256,
     CLIENT_CONFIDENTIAL_ASYMMETRIC,
     CLIENT_CREDENTIALS,
-    CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS,
     PRIVATE_KEY_JWT,
 )
 from apps.wellknown.constants import SCOPES_SUPPORTED_V3_ONLY
@@ -73,9 +73,7 @@ class TestSmartConfigurationV3:
         assert CLIENT_CREDENTIALS in data.get('grant_types_supported', [])
         assert CLIENT_CONFIDENTIAL_ASYMMETRIC in data.get('capabilities', [])
         assert data.get('token_endpoint_auth_methods_supported') == [PRIVATE_KEY_JWT]
-        assert (
-            data.get('token_endpoint_auth_signing_alg_values_supported') == CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS
-        )
+        assert data.get('token_endpoint_auth_signing_alg_values_supported') == ACCEPTED_JWT_ALGORITHMS
 
     @override_switch('v3_endpoints', active=True)
     @override_switch('enable_auditevents', active=False)
@@ -126,7 +124,7 @@ class TestJwksJson:
         response = client.get(url)
         assert response.status_code == HTTPStatus.OK
         keys = response.json()['keys']
-        assert [k['alg'] for k in keys] == CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS
+        assert [k['alg'] for k in keys] == ACCEPTED_JWT_ALGORITHMS
         for key in keys:
             assert key['kty'] == ('EC' if key['alg'] == AUTH_SIGNING_ALG_ES384 else 'RSA')
             assert 'kid' in key
@@ -149,7 +147,7 @@ class TestJwksJson:
         jwks = {key['alg']: key for key in client.get(url).json()['keys']}
 
         # Sign with the private key for each algorithm, then verify with the matching public JWK served by the endpoint
-        for alg in CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS:
+        for alg in ACCEPTED_JWT_ALGORITHMS:
             pem = ec_pem if alg == AUTH_SIGNING_ALG_ES384 else rsa_pem
             jwk = jwks[alg]
             token = jwt.encode({'iss': 'x'}, pem, algorithm=alg, headers={'kid': jwk['kid']})

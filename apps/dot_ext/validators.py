@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from os import path as ospath
-from typing import Any, Union, override
+from typing import Any, Union
 
 import jwt
 import waffle
@@ -32,7 +32,7 @@ from oauth2_provider.settings import oauth2_settings
 from oauth2_provider.validators import URIValidator, urlsplit
 from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 
-from apps.constants import CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS
+from apps.constants import ACCEPTED_JWT_ALGORITHMS
 from apps.dot_ext.constants import (
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
@@ -49,7 +49,9 @@ from apps.dot_ext.constants import (
     ENCRYPTION_TYPES,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
+    JWT_AUD_TYPE,
     JWT_REQUIRED_PARAMS,
+    JWT_TICKET_TYPE,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
@@ -363,7 +365,7 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
                     options={
                         'require': required_fields,
                     },
-                    algorithms=CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS,
+                    algorithms=ACCEPTED_JWT_ALGORITHMS,
                 )
             except jwt.PyJWTError as e:
                 self._log_failure(error_message=f'"Client assertion JWT decode failed: {e}')
@@ -386,7 +388,7 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
         else:
             payload = jwt.decode(client_assertion, options={'verify_signature': False})
 
-        return payload
+        return payload, signing_key
 
     def _get_signing_key(self, token: str, jwks_uri: str):
         """
@@ -455,7 +457,8 @@ class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
         Returns:
             tuple[dict, str]: A tuple containing the processed payload extracted from the IAL JWT and the CSP issuer.
         """
-        payload = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
+        # We don't need the signing key from the client assertion for further processing, so we ignore it here.
+        payload, _ = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
         id_token = self._validate_smart_extension(payload)
         csp_jwks_url, csp_issuer = self._get_csp_jwks_url(id_token)
         ial_valid = self._validate_ial_jwt(id_token, csp_jwks_url)
@@ -868,6 +871,16 @@ class AsymmetricAuthJWTValidator(BaseJWTValidator):
 class SmartPermissionTicketJWTValidator(BaseJWTValidator):
     """Validation class for JSON Web Token validation specific to the smart permission ticket flow"""
 
+    def __init__(
+        self,
+        request,
+        app,
+        grant_type: str,
+        subject_token: str,
+    ):
+        super().__init__(request=request, app=app, grant_type=grant_type)
+        self.subject_token = subject_token
+
     def _get_waffle_switch(self) -> str:
         """Returns the waffle switch name for the Asymmetric Auth Validator."""
         return 'smart_permission_ticket_validation'
@@ -889,53 +902,11 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         Raises:
             InvalidRequestError: if the token is not valid
         """
-        payload = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
-        # NOTE: More validation will be added here in future stories including subject_token
-        return payload
-
-    @override
-    def _get_signing_key(self, token: str, jwks_uri: str):
-        """
-        Retrieves the signing key for a given JWT token from the specified JWKS URI. We ensure
-        that the key matches both the token's 'kid' and the expected algorithm.
-
-        Args:
-            token (str): The JWT token for which the signing key is needed.
-            jwks_uri (str): The JWKS URI to fetch the signing keys from.
-
-        Raises:
-            InvalidRequestError: If no matching signing key is found or multiple matching keys are found.
-
-        Returns:
-            jwt.PyJWK: The matching signing key.
-        """
-        jwks_client = jwt.PyJWKClient(jwks_uri)
-        # Extract the algorithm and kid from the unverified header
-        unverified_header = jwt.get_unverified_header(token)
-        token_alg = unverified_header.get('alg')
-        token_kid = unverified_header.get('kid')
-        # Get potential signing keys from the JWKS URI
-        potential_keys = jwks_client.get_signing_keys()
-        keys_list = []
-        for key in potential_keys:
-            key_kty = key.key_type
-            key_kid = key.key_id
-            # Need to ensure that we only consider keys that match both the token's kid and alg
-            # Spec here: https://hl7.org/fhir/smart-app-launch/STU2.2/client-confidential-asymmetric.html
-            is_valid_rsa = token_alg.startswith('RS') and key_kty == 'RSA'
-            is_valid_ec = token_alg.startswith('ES') and key_kty == 'EC'
-            if key_kid == token_kid and (is_valid_rsa or is_valid_ec):
-                keys_list.append(key)
-
-        if len(keys_list) == 0:
-            self._log_failure(error_message='No matching signing key found')
-            raise InvalidRequestError
-        elif len(keys_list) > 1:
-            self._log_failure(error_message='Multiple matching signing keys found')
-            raise InvalidRequestError
-        else:
-            self._calculate_thumbprint(keys_list[0])
-            return keys_list[0]
+        payload, signing_key = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
+        self.thumbprint = self._calculate_thumbprint(signing_key)
+        self._decode_and_validate_subject_token(self.subject_token, self.app.jwks_uri)
+        # NOTE: More validation will be added here in future stories
+        return payload, signing_key
 
     def _calculate_thumbprint(self, jwk: dict) -> str:
         """Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary."""
@@ -954,14 +925,13 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         thumbprint = base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
         return thumbprint
 
-    def _decode_and_validate_subject_token(self, signing_key) -> dict:
+    def _decode_and_validate_subject_token(self, subject_token: str, jwks_uri: str) -> dict:
         """
         Validates and decodes a client assertion JWT token using the provided JWKS client. Used in client_credentials flow for CAN tokens
         and asymmetric auth flow.
 
         Args:
-            client_assertion (str): The JWT token/client assertion to validate and decode.
-            jwks_uri (str): The JWKS URI to fetch the signing key.
+            subject_token (str): The JWT token/client assertion to validate and decode.
 
         Raises:
             InvalidRequestError: If the token is invalid or any validation checks fail.
@@ -972,13 +942,14 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         waffle_switch = self._get_waffle_switch()
         if waffle.switch_is_active(waffle_switch):
             # Get the signing key from the JWKS URI
+            signing_key = self._get_signing_key(subject_token, jwks_uri)
             host = _start_url_with_http_or_https(settings.HOSTNAME_URL)
             try:
                 # pyjwt (decode_complete) handles:
                 # header - alg in allowed alg list, kid present
                 # payload - iss and sub being the client id, aud being token endpoint, exp and jti present
                 data = jwt.decode_complete(
-                    self.client_assertion,
+                    subject_token,
                     signing_key,
                     issuer=self.app.client_id,
                     subject=self.app.client_id,
@@ -987,7 +958,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                     options={
                         'require': SUBJECT_TOKEN_FIELDS,
                     },
-                    algorithms=CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS,
+                    algorithms=ACCEPTED_JWT_ALGORITHMS,
                 )
             except jwt.PyJWTError as e:
                 self._log_failure(error_message=f'"subject_token JWT decode failed: {e}')
@@ -1007,7 +978,25 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
+            if payload.get('aud_type') != JWT_AUD_TYPE:
+                self._log_failure(error_message='JWT aud_type is not resource_server')
+                raise InvalidRequestError
+
+            if payload.get('ticket_type') != JWT_TICKET_TYPE:
+                self._log_failure(error_message='JWT ticket_type is not patient-self-access-v1')
+                raise InvalidRequestError
+
+            if payload.get('presenter_binding').get('method') != 'jkt' or not payload.get('presenter_binding').get(
+                'jkt'
+            ):
+                self._log_failure(error_message='JWT presenter_binding is malformed')
+                raise InvalidRequestError
+
+            if payload.get('presenter_binding').get('jkt') != self.thumbprint:
+                self._log_failure(error_message='JWT presenter_binding jkt does not match client assertion thumbprint')
+                raise InvalidRequestError
+
         else:
-            payload = jwt.decode(self.client_assertion, options={'verify_signature': False})
+            payload = jwt.decode(subject_token, options={'verify_signature': False})
 
         return payload

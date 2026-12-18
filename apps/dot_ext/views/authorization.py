@@ -952,9 +952,11 @@ class TokenView(DotTokenView):
                         return call_allowed_result
                     try:
                         smart_perm_ticket_jwt_validator = SmartPermissionTicketJWTValidator(
-                            request=request, app=app, grant_type=grant_type
+                            request=request,
+                            app=app,
+                            grant_type=grant_type,
+                            subject_token=request.POST.get('subject_token', ''),
                         )
-                        # NOTE: Will need to add validation for the subject token, include patient matching in future stories
                         smart_perm_ticket_jwt_validator.authenticate_and_validate_token(
                             request.POST.get('client_assertion', '')
                         )

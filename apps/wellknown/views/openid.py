@@ -8,9 +8,9 @@ from django.views.decorators.http import require_GET
 from waffle import switch_is_active
 
 from apps.constants import (
+    ACCEPTED_JWT_ALGORITHMS,
     CLIENT_CONFIDENTIAL_ASYMMETRIC,
     CLIENT_CREDENTIALS,
-    CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS,
     HHS_SERVER_LOGNAME_FMT,
     PRIVATE_KEY_JWT,
 )
@@ -99,7 +99,7 @@ def _smart_configuration(request, version=Versions.NOT_AN_API_VERSION):
                 data['grant_types_supported'].append(CLIENT_CREDENTIALS)
             data['capabilities'] = list(data.get('capabilities', [])) + [CLIENT_CONFIDENTIAL_ASYMMETRIC]
             data['token_endpoint_auth_methods_supported'] = [PRIVATE_KEY_JWT]
-            data['token_endpoint_auth_signing_alg_values_supported'] = CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS
+            data['token_endpoint_auth_signing_alg_values_supported'] = ACCEPTED_JWT_ALGORITHMS
             if switch_is_active('enable_auditevents'):
                 data['scopes_supported'] = list(data.get('scopes_supported', [])) + SCOPES_SUPPORTED_V3_ONLY
 
