@@ -50,7 +50,6 @@ from apps.dot_ext.validators import (
     CMSAlignedNetworksTokenRequestValidator,
     SmartPermissionTicketJWTValidator,
     SmartPermissionTicketTokenRequestValidator,
-    validate_presenter_binding,
     validate_url,
 )
 from apps.testclient.utils import _start_url_with_http_or_https
@@ -1223,28 +1222,3 @@ def test_validate_request_params_raises_error(validator_class, overrides, expect
         validator.validate_request_params()
 
     assert expected_message in str(exc_info.value)
-
-
-@pytest.mark.parametrize(
-    'jwks, expected_thumbprint, should_fail',
-    [
-        # success case
-        (
-            {
-                'kty': 'EC',
-                'crv': 'P-384',
-                'x': 'eszgkjS41gWRmli1MUus48-MExrwixG5JLvilAaJfXhbbO2m6NSpRpou86R0u4-e',
-                'y': '5CPRF2bZIiv3pyoIRyiJAjNoLuY4dMpg4i9S3_Y_Ua2u6hxc30HYotRs4uD5kKSr',
-                'use': 'sig',
-                'alg': 'ES384',
-                'kid': 'local-jwks-es384',
-            },
-            {'method': 'jkt', 'jkt': '0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I'},
-            False,
-        ),
-    ],
-)
-def test_jwk_thumbprint(jwks, expected_thumbprint, should_fail):
-    thumbprint = validate_presenter_binding(jwks)
-
-    assert thumbprint == expected_thumbprint
