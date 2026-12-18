@@ -1,6 +1,8 @@
 import json
 
+import pytest
 from django.contrib.auth.models import Group
+from django.core.management import call_command
 from django.test import TestCase
 from waffle.testutils import override_switch
 
@@ -128,3 +130,35 @@ class TestTokenHasProtectedCapabilityScopesSwitchFalse(TestCase):
         perm = TokenHasProtectedCapability()
         # Note that this is allowed with the scopes switch False/Off
         self.assertTrue(perm.has_permission(request, None))
+
+
+CER_SUBMIT = '__coverage-eligibility.submit'
+CER_PATH = '/v3/fhir/CoverageEligibilityRequest'
+CER_SUBMIT_PATH = CER_PATH + '/$submit'
+
+
+@pytest.mark.django_db
+@override_switch('require-scopes', active=True)
+@pytest.mark.parametrize(
+    'scope, method, path, expected',
+    [
+        (CER_SUBMIT, 'GET', CER_SUBMIT_PATH, False),
+        (CER_SUBMIT, 'POST', CER_SUBMIT_PATH, True),
+        (CER_SUBMIT, 'POST', CER_SUBMIT_PATH + '/', True),
+        (CER_SUBMIT, 'GET', CER_PATH, False),
+        (CER_SUBMIT, 'GET', CER_PATH + '/123', False),
+        (CER_SUBMIT, 'PUT', CER_SUBMIT_PATH, False),
+        (CER_SUBMIT, 'POST', CER_PATH + '/$submitx', False),
+        (CER_SUBMIT, 'POST', '/v2/fhir/CoverageEligibilityRequest/$submit', False),
+        (CER_SUBMIT, 'GET', '/v3/fhir/Coverage/', False),
+        ('patient/Coverage.rs', 'GET', CER_SUBMIT_PATH, False),
+        ('patient/Coverage.rs', 'POST', CER_SUBMIT_PATH, False),
+    ],
+)
+def test_coverage_eligibility_request_submit_scope_protected_resources(scope, method, path, expected):
+    call_command('create_blue_button_scopes')
+    request = SimpleRequest(scope)
+    request.method = method
+    request.path = path
+
+    assert TokenHasProtectedCapability().has_permission(request, None) is expected
