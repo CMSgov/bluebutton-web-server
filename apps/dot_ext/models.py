@@ -537,6 +537,9 @@ class AccessTokenExtension(models.Model):
     updated = models.DateTimeField(auto_now=True)
     part_d_eob_only = models.BooleanField(null=False, default=False, verbose_name='Part D EOB Claims Only')
     proxy = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, editable=False, null=True)
+    # Bitstring status list pointer from a SMART Permission Ticket, used to re-check revocation
+    revocation_url = models.URLField(max_length=2048, null=True, blank=True)
+    revocation_index = models.PositiveBigIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = 'oauth2_provider_accesstoken_extension'

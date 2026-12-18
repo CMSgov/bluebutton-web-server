@@ -1,5 +1,9 @@
+import base64
+import binascii
+import json
 import os
 import re
+import zlib
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
@@ -7,6 +11,8 @@ from os import path as ospath
 from typing import Any, Union
 
 import jwt
+import requests
+import urllib3
 import waffle
 from django.conf import settings
 from django.core.cache import cache
@@ -50,6 +56,11 @@ from apps.dot_ext.constants import (
     PATIENT_ID_MATCH_META,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TICKET_REVOCATION_CHECK_FAILED_ERROR,
+    TICKET_REVOCATION_MAX_BITSTRING_BYTES,
+    TICKET_REVOCATION_MAX_RESPONSE_BYTES,
+    TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS,
+    TICKET_REVOKED_ERROR,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
@@ -209,6 +220,12 @@ class BaseTokenRequestValidator(ABC, JWTLoggingMixin):
             self._log_failure(error_message=f'client_secret should not be included in {self.call_type} call')
             raise InvalidRequestError(f'client_secret should not be included in {self.call_type} call')
 
+        self._check_revocation()
+
+        return None
+
+    def _check_revocation(self) -> None:
+        """Hook for validators whose requests carry revocation info"""
         return None
 
     def check_if_call_is_allowed(self, version: int) -> None | JsonResponse:
@@ -287,6 +304,9 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
 
     call_type: str = 'smart_permission_ticket'
     expected_subject_token_type: str = SUBJECT_TOKEN_TYPE_VALUE
+    # Populated by _check_revocation when the ticket carries a status list pointer
+    revocation_url: str | None = None
+    revocation_index: int | None = None
 
     def _get_supported_types(self) -> list[str]:
         """Returns the list of supported types for the Smart Permission Ticket Validator."""
@@ -297,6 +317,119 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
         Returns a list of required parameters for the token request validator to validate against the incoming request.
         """
         return SMART_PERMISSION_TICKET_REQUIRED_PARAMS
+
+    def _check_revocation(self) -> None:
+        """Checks the ticket (subject_token) against the issuer's published bitstring status list.
+
+        The ticket may carry a status list pointer:
+            "revocation": {"url": "https://issuer.example/.well-known/status/patient-access", "index": 4722}
+        The url serves a JSON document whose "bits" value is a base64url-encoded, gzip-compressed bitstring.
+        A 1 at the zero-based index means the ticket is revoked; a 0 means it is not.
+
+        TODO: when refresh token requests come in, re-check the revocation url/index stored on the
+        AccessTokenExtension (revocation_url/revocation_index) and carry them forward to the new token.
+
+        Raises:
+            InvalidRequestError: if the ticket is malformed, revoked, or the status cannot be verified
+        """
+        try:
+            ticket = jwt.decode(self.request.POST.get('subject_token', ''), options={'verify_signature': False})
+        except jwt.PyJWTError as e:
+            self._log_failure(error_message=f'subject_token could not be decoded: {e}')
+            raise InvalidRequestError('subject_token is malformed')
+
+        revocation = ticket.get('revocation')
+        if revocation is None:
+            return None
+
+        url, index = parse_revocation_pointer(revocation)
+        if url is None:
+            self._log_failure(error_message=f'Invalid revocation claim in subject_token: {revocation}')
+            raise InvalidRequestError('subject_token revocation claim is invalid')
+
+        try:
+            revoked = is_revoked_in_status_list(url, index)
+        except (requests.RequestException, urllib3.exceptions.HTTPError, ValueError) as e:
+            self._log_failure(error_message=f'Ticket revocation check against {url} failed: {e}')
+            raise InvalidRequestError(TICKET_REVOCATION_CHECK_FAILED_ERROR)
+
+        if revoked:
+            self._log_failure(error_message=f'Ticket revoked per status list {url} at index {index}')
+            raise InvalidRequestError(TICKET_REVOKED_ERROR)
+
+        self.revocation_url, self.revocation_index = url, index
+        return None
+
+
+def parse_revocation_pointer(revocation: Any) -> tuple[str | None, int | None]:
+    """Returns (url, index) from a ticket revocation claim, or (None, None) if it is invalid."""
+    if not isinstance(revocation, dict):
+        return None, None
+    url, index = revocation.get('url'), revocation.get('index')
+    if not isinstance(url, str) or urlsplit(url).scheme.lower() != 'https':
+        return None, None
+    # bool is a subclass of int, so exclude it explicitly
+    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+        return None, None
+    return url, index
+
+
+def decode_status_list_bits(bits: str) -> bytes:
+    """Decodes a base64url (or standard base64), gzip-compressed bitstring.
+
+    Raises:
+        ValueError: if the value cannot be decoded or exceeds the allowed size
+    """
+    if not isinstance(bits, str) or not bits:
+        raise ValueError('Status list "bits" must be a non-empty string')
+    normalized = bits.strip().replace('+', '-').replace('/', '_')
+    try:
+        compressed = base64.urlsafe_b64decode(normalized + '=' * (-len(normalized) % 4))
+        # wbits offset of 16 tells zlib to expect a gzip header
+        decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        bitstring = decompressor.decompress(compressed, TICKET_REVOCATION_MAX_BITSTRING_BYTES)
+    except (binascii.Error, zlib.error) as e:
+        raise ValueError(f'Status list "bits" could not be decoded: {e}')
+    if decompressor.unconsumed_tail:
+        raise ValueError('Status list bitstring exceeds the maximum allowed size')
+    return bitstring
+
+
+def is_revoked_in_status_list(url: str, index: int) -> bool:
+    """Fetches the bitstring status list at url and returns whether the bit at index is set.
+
+    Bits are ordered most significant bit first, so index 0 is the leftmost bit of the first byte.
+
+    Raises:
+        requests.RequestException: if the status list cannot be retrieved
+        urllib3.exceptions.HTTPError: if reading the streamed response body fails
+        ValueError: if the status list is malformed or the index is out of range
+    """
+    with requests.get(
+        url,
+        timeout=TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS,
+        allow_redirects=False,
+        stream=True,
+        headers={'Accept': 'application/json'},
+    ) as response:
+        response.raise_for_status()
+        content = response.raw.read(TICKET_REVOCATION_MAX_RESPONSE_BYTES + 1, decode_content=True)
+
+    if len(content) > TICKET_REVOCATION_MAX_RESPONSE_BYTES:
+        raise ValueError('Status list response exceeds the maximum allowed size')
+
+    try:
+        status_list = json.loads(content)
+    except json.JSONDecodeError as e:
+        raise ValueError(f'Status list response is not valid JSON: {e}')
+    if not isinstance(status_list, dict):
+        raise ValueError('Status list response must be a JSON object')
+
+    bitstring = decode_status_list_bits(status_list.get('bits'))
+    byte_index, bit_offset = divmod(index, 8)
+    if byte_index >= len(bitstring):
+        raise ValueError(f'Revocation index {index} is outside the status list')
+    return bool((bitstring[byte_index] >> (7 - bit_offset)) & 1)
 
 
 class BaseJWTValidator(ABC, JWTLoggingMixin):

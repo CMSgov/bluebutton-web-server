@@ -1,4 +1,6 @@
+import base64
 import datetime
+import gzip
 import json
 import os
 from datetime import timezone
@@ -8,6 +10,8 @@ from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
+import requests
+import urllib3
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
 from django.core.cache import cache
@@ -41,6 +45,9 @@ from apps.dot_ext.constants import (
     JWT_REQUIRED_PARAMS,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TICKET_REVOCATION_CHECK_FAILED_ERROR,
+    TICKET_REVOCATION_MAX_RESPONSE_BYTES,
+    TICKET_REVOKED_ERROR,
     TOKEN_EXCHANGE_TYPE,
 )
 from apps.dot_ext.validators import (
@@ -106,6 +113,9 @@ INVALID_VALIDATOR_AND_AUTH_TYPE_PAIRS = [
     (SmartPermissionTicketTokenRequestValidator, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE),
 ]
 
+# Tickets in these unit tests are not signature-verified. Any key of sufficient length works
+TICKET_SIGNING_SECRET = 'unit-test-ticket-signing-secret-0123456789'
+
 VALID_POST_DATA = {
     CMSAlignedNetworksTokenRequestValidator: {
         'grant_type': CLIENT_CREDENTIALS,
@@ -127,7 +137,7 @@ VALID_POST_DATA = {
         'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
         'client_assertion': 'valid.jwt.string',
         'scope': 'patient/ExplanationOfBenefit.rs',
-        'subject_token': 'valid.jwt.string',
+        'subject_token': jwt.encode({'iss': 'https://trusted-issuer.org'}, TICKET_SIGNING_SECRET, algorithm='HS256'),
         'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
     },
 }
@@ -1222,3 +1232,150 @@ def test_validate_request_params_raises_error(validator_class, overrides, expect
         validator.validate_request_params()
 
     assert expected_message in str(exc_info.value)
+
+
+REVOCATION_URL = 'https://trusted-issuer.org/.well-known/status/patient-access'
+
+
+def make_status_list_response(bitstring: bytes, urlsafe: bool = True) -> MagicMock:
+    """Builds a mock requests response serving a bitstring status list document."""
+    encoder = base64.urlsafe_b64encode if urlsafe else base64.b64encode
+    bits = encoder(gzip.compress(bitstring)).decode().rstrip('=')
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.raw.read.return_value = json.dumps({'kid': 'issuer-signing-key-id', 'bits': bits}).encode()
+    return response
+
+
+def make_ticket_validator(revocation) -> SmartPermissionTicketTokenRequestValidator:
+    validator = make_validator(SmartPermissionTicketTokenRequestValidator)
+    claims = {'iss': 'https://trusted-issuer.org'}
+    if revocation is not None:
+        claims['revocation'] = revocation
+    validator.request.POST = {
+        **VALID_POST_DATA[SmartPermissionTicketTokenRequestValidator],
+        'subject_token': jwt.encode(claims, TICKET_SIGNING_SECRET, algorithm='HS256'),
+    }
+    return validator
+
+
+# Index 0 is the most significant bit of byte 0; 0b00100000 sets index 2, 0b00000001 sets index 15
+REVOCATION_BITSTRING = bytes([0b00100000, 0b00000001])
+
+
+@pytest.mark.parametrize(
+    'index, urlsafe, expected_revoked',
+    [
+        (2, True, True),
+        (15, False, True),
+        (0, True, False),
+        (3, True, False),
+        (14, False, False),
+    ],
+)
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_ticket_revocation_status(mock_get, index, urlsafe, expected_revoked):
+    mock_get.return_value = make_status_list_response(REVOCATION_BITSTRING, urlsafe=urlsafe)
+    validator = make_ticket_validator({'url': REVOCATION_URL, 'index': index})
+
+    if expected_revoked:
+        with pytest.raises(InvalidRequestError) as exc_info:
+            validator.validate_request_params()
+        assert TICKET_REVOKED_ERROR in str(exc_info.value)
+        assert validator.revocation_url is None
+        assert validator.revocation_index is None
+    else:
+        assert validator.validate_request_params() is None
+        assert validator.revocation_url == REVOCATION_URL
+        assert validator.revocation_index == index
+
+    assert mock_get.call_args.args[0] == REVOCATION_URL
+    assert mock_get.call_args.kwargs['allow_redirects'] is False
+
+
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_ticket_without_revocation_skips_check(mock_get):
+    validator = make_ticket_validator(None)
+    assert validator.validate_request_params() is None
+    assert validator.revocation_url is None
+    mock_get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'revocation',
+    [
+        'not-an-object',
+        {'url': 'http://trusted-issuer.org/status', 'index': 1},
+        {'url': REVOCATION_URL},
+        {'url': REVOCATION_URL, 'index': -1},
+        {'url': REVOCATION_URL, 'index': '1'},
+        {'url': REVOCATION_URL, 'index': True},
+    ],
+)
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_invalid_revocation_claim(mock_get, revocation):
+    with pytest.raises(InvalidRequestError) as exc_info:
+        make_ticket_validator(revocation).validate_request_params()
+    assert 'revocation claim is invalid' in str(exc_info.value)
+    mock_get.assert_not_called()
+
+
+def test_validate_request_params_malformed_subject_token():
+    validator = make_validator(SmartPermissionTicketTokenRequestValidator)
+    validator.request.POST = {
+        **VALID_POST_DATA[SmartPermissionTicketTokenRequestValidator],
+        'subject_token': 'not.a.jwt',
+    }
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+    assert 'subject_token is malformed' in str(exc_info.value)
+
+
+def _status_list_with_raw_content(content: bytes) -> MagicMock:
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.raw.read.return_value = content
+    return response
+
+
+def _status_list_with_body_read_error() -> MagicMock:
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.raw.read.side_effect = urllib3.exceptions.ProtocolError('connection reset mid-body')
+    return response
+
+
+@pytest.mark.parametrize(
+    'side_effect, return_value',
+    [
+        (requests.ConnectionError('boom'), None),
+        (requests.HTTPError('404'), None),
+        (None, _status_list_with_body_read_error()),
+        (None, _status_list_with_raw_content(b'not json')),
+        (None, _status_list_with_raw_content(json.dumps({'kid': 'k'}).encode())),
+        (None, _status_list_with_raw_content(json.dumps({'bits': 'not-gzip'}).encode())),
+        (None, _status_list_with_raw_content(b'x' * (TICKET_REVOCATION_MAX_RESPONSE_BYTES + 1))),
+        # Index 16 is just past the end of the 2 byte bitstring
+        (None, make_status_list_response(REVOCATION_BITSTRING)),
+    ],
+)
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_revocation_check_fails_closed(mock_get, side_effect, return_value):
+    mock_get.side_effect = side_effect
+    mock_get.return_value = return_value
+    validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 16})
+
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+    assert TICKET_REVOCATION_CHECK_FAILED_ERROR in str(exc_info.value)
+
+
+@patch('apps.dot_ext.validators.TICKET_REVOCATION_MAX_BITSTRING_BYTES', 4)
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_revocation_bitstring_too_large(mock_get):
+    mock_get.return_value = make_status_list_response(bytes(64))
+    validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 0})
+
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+    assert TICKET_REVOCATION_CHECK_FAILED_ERROR in str(exc_info.value)

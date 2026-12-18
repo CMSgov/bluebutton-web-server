@@ -582,6 +582,13 @@ CSP_IAL_ACCEPTED_JWT_ALGORITHMS = ['RS256']
 CLIENT_ASSERTION_TYPE_VALUE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'
 SUBJECT_TOKEN_TYPE_VALUE = 'urn:ietf:params:oauth:token-type:jwt'
 
+# SMART Permission Ticket revocation (bitstring status list) checking
+TICKET_REVOKED_ERROR = 'Access has been revoked'
+TICKET_REVOCATION_CHECK_FAILED_ERROR = 'Unable to verify ticket status'
+TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS = 5
+TICKET_REVOCATION_MAX_RESPONSE_BYTES = 1024 * 1024
+TICKET_REVOCATION_MAX_BITSTRING_BYTES = 16 * 1024 * 1024
+
 # CSP trust-anchor issuers (`iss`). These are stable identifiers for the CLEAR /
 # ID.me trust anchors and are not environment configuration.
 CLEAR_HIGHER_ISS = 'https://verified.clearme.com/integrations'

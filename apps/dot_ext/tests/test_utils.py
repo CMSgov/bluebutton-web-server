@@ -130,6 +130,29 @@ class TestDOTUtils(TestCase):
             part_d_eob_only=False,
         )
 
+    @patch('apps.dot_ext.utils.AccessTokenExtension')
+    def test_check_session_and_create_access_token_extension_stores_revocation_pointer(
+        self, mock_access_token_extension
+    ):
+        """A SMART Permission Ticket status list pointer is persisted on the extension when provided."""
+        check_session_and_create_access_token_extension(
+            prior_include_samhsa=True,
+            grant_type='urn:ietf:params:oauth:grant-type:token-exchange',
+            token=self.token,
+            prior_part_d_eob_only=False,
+            session_include_samhsa=True,
+            revocation_url='https://trusted-issuer.org/.well-known/status/patient-access',
+            revocation_index=4722,
+        )
+
+        mock_access_token_extension.objects.get_or_create.assert_called_once_with(
+            access_token=self.token,
+            include_samhsa=True,
+            part_d_eob_only=False,
+            revocation_url='https://trusted-issuer.org/.well-known/status/patient-access',
+            revocation_index=4722,
+        )
+
     @patch('apps.dot_ext.utils.AccessToken')
     @patch('apps.dot_ext.utils.DataAccessGrant')
     @patch('apps.dot_ext.utils.RefreshToken')

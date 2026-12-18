@@ -747,6 +747,7 @@ class TokenView(DotTokenView):
     def post(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
         version = get_api_version_number_from_url(self.request.path_info)
         grant_type = request.POST.get('grant_type')
+        revocation_url, revocation_index = None, None
 
         try:
             # If it is not version 3, we don't need to check that the application is in the v3_early_adopter flag,
@@ -946,6 +947,8 @@ class TokenView(DotTokenView):
                     request_validation_result = smart_perm_ticket_token_req_validator.validate_request_params()
                     if request_validation_result:
                         return request_validation_result
+                    revocation_url = smart_perm_ticket_token_req_validator.revocation_url
+                    revocation_index = smart_perm_ticket_token_req_validator.revocation_index
                     # Only support v3 calls or calls having supported types
                     call_allowed_result = smart_perm_ticket_token_req_validator.check_if_call_is_allowed(version)
                     if call_allowed_result:
@@ -1000,6 +1003,8 @@ class TokenView(DotTokenView):
                     token,
                     prior_part_d_eob_only,
                     request.session.get('auth_share_samhsa_data', True),
+                    revocation_url=revocation_url,
+                    revocation_index=revocation_index,
                 )
 
                 if grant_type == CLIENT_CREDENTIALS:
