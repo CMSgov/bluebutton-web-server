@@ -24,7 +24,7 @@ urlpatterns = [
     # endpoint would not be reached
     path(
         'CoverageEligibilityRequest/$submit',
-        CoverageEligibilityRequestView.as_view(),
+        waffle_switch('v3_endpoints')(CoverageEligibilityRequestView.as_view()),
         name='bb_oauth_fhir_coverage_eligibility_request',
     ),
     # C4DIC
