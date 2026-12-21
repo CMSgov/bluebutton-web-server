@@ -29,6 +29,7 @@ JWT_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion'
 ASYMMETRIC_AUTH_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
 # Required params for the Smart Permission Ticket flow
 SMART_PERMISSION_TICKET_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['subject_token', 'subject_token_type']
+# Required fields in a Smart Permission Ticket
 SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + [
     'iat',
     'aud_type',
@@ -38,6 +39,7 @@ SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + [
     'presenter_binding',
     'smart_scopes',
 ]
+# Required params for calculating jkw thumbprint
 ENCRYPTION_TYPES = {
     'EC': ['crv', 'kty', 'x', 'y'],
     'RSA': ['e', 'kty', 'n'],
