@@ -46,7 +46,7 @@ ENCRYPTION_TYPES = {
     'oct': ['k', 'kty'],
     'OKP': ['crv', 'kty', 'x'],
 }
-JWT_AUD_TYPE = 'resource_server'
+JWT_AUD_TYPES = ['resource_server', 'trust_framework']
 JWT_TICKET_TYPE = 'https://smarthealthit.org/permission-ticket-type/patient-self-access-v1'
 
 # List of value keys that are being tracked via request.session

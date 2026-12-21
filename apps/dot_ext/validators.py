@@ -49,7 +49,7 @@ from apps.dot_ext.constants import (
     ENCRYPTION_TYPES,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
-    JWT_AUD_TYPE,
+    JWT_AUD_TYPES,
     JWT_REQUIRED_PARAMS,
     JWT_TICKET_TYPE,
     PARAMETERS_ID_MATCH_META,
@@ -998,12 +998,16 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
-            if payload.get('aud_type') != JWT_AUD_TYPE:
-                self._log_failure(error_message=f'JWT aud_type is not {JWT_AUD_TYPE}')
+            if payload.get('aud_type') not in JWT_AUD_TYPES:
+                self._log_failure(error_message='JWT aud_type is not an accepted type')
                 raise InvalidRequestError
 
             if payload.get('ticket_type') != JWT_TICKET_TYPE:
                 self._log_failure(error_message=f'JWT ticket_type is not {JWT_TICKET_TYPE}')
+                raise InvalidRequestError
+
+            if not payload.get('subject').get('patient'):
+                self._log_failure(error_message='JWT subject is malformed')
                 raise InvalidRequestError
 
             if payload.get('presenter_binding').get('method') != 'jkt' or not payload.get('presenter_binding').get(
