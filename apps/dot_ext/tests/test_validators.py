@@ -152,6 +152,13 @@ def make_validator(validator_class):
         allowed_auth_type=AUTH_CODE_TYPE,
     )
     request = SimpleNamespace(path='v3/o/token')
+    if validator_class == SmartPermissionTicketJWTValidator:
+        vc = validator_class.__new__(validator_class)
+        vc.app = app
+        vc.request = request
+        vc.grant_type = grant_type
+        vc.subject_token = 'token'
+        return vc
     return validator_class(app=app, request=request, grant_type=grant_type)
 
 
