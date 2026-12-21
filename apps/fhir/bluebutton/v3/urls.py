@@ -20,6 +20,8 @@ admin.autodiscover()
 
 urlpatterns = [
     # HETS Endpoint, no re_path as we only will accept this URL exactly
+    # Placed here as otherwise the Coverage re_path would grab the request and the CoverageEligibilityRequest
+    # endpoint would not be reached
     path(
         'CoverageEligibilityRequest/$submit',
         CoverageEligibilityRequestView.as_view(),
