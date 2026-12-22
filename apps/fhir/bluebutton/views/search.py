@@ -159,6 +159,7 @@ class SearchViewExplanationOfBenefit(SearchView):
         'patient': str,
         '_tag': list[str],
         '_source': list[str],
+        '_profile': list[str],
         '_security:not': str,
         '_security': str,
         '_offset': Coerce(int),
@@ -192,6 +193,7 @@ class SearchViewExplanationOfBenefit(SearchView):
             # _tag/_source if present, is a string value
             params['_tag'] = request.query_params.getlist('_tag')
             params['_source'] = request.query_params.getlist('_source')
+            params['_profile'] = request.query_params.getlist('_profile')
 
         schema = Schema(query_schema, extra=REMOVE_EXTRA)
 
