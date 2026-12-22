@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from os import path as ospath
-from typing import Any, Union, override
+from typing import Any, Union
 
 import jwt
 import waffle
@@ -907,26 +907,6 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         self._decode_and_validate_subject_token(self.subject_token, self.app.jwks_uri)
         # NOTE: More validation will be added here in future stories
         return payload, signing_key
-
-    @override
-    def _get_signing_key(self, token: str, jwks_uri: str):
-        """
-        Retrieves the signing key for a given JWT token from the specified JWKS URI. We ensure
-        that the key matches both the token's 'kid' and the expected algorithm.
-
-        Args:
-            token (str): The JWT token for which the signing key is needed.
-            jwks_uri (str): The JWKS URI to fetch the signing keys from.
-
-        Raises:
-            InvalidRequestError: If no matching signing key is found or multiple matching keys are found.
-
-        Returns:
-            jwt.PyJWK: The matching signing key.
-        """
-        key = super()._get_signing_key
-        self.thumbprint = self._calculate_thumbprint(key)
-        return key
 
     def _calculate_thumbprint(self, jwk: dict) -> str:
         """Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary."""

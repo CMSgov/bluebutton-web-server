@@ -421,8 +421,9 @@ def test_validate_and_decode_token_cache_successful(
             'header': {'typ': 'JWT'},
         }
 
-        result = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
-        assert result == test_payload
+        # Don't need the signing key here
+        result_payload, _ = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
+        assert result_payload == test_payload
 
         # Assert cache has the key we'd expect and that the result is what we'd expect
         cache_key = f'{test_payload.get("iss")}-{test_payload.get("jti")}'
@@ -470,9 +471,9 @@ def test_decode_and_validate_client_assertion_cache_replay_unsuccessful(
         'payload': test_payload,
         'header': {'typ': 'JWT'},
     }
-
-    result = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
-    assert result == test_payload
+    # Don't need the signing key for this test, only the payload
+    result_payload, _ = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
+    assert result_payload == test_payload
 
     # Assert cache has the key we'd expect and that the result is what we'd expect
     cache_key = f'{test_payload.get("iss")}-{test_payload.get("jti")}'
@@ -616,7 +617,8 @@ def test_decode_and_validate_client_assertion_signature_against_registered_key(
             with pytest.raises(InvalidRequestError):
                 validator._decode_and_validate_client_assertion(token, 'jwks_uri')
         else:
-            assert validator._decode_and_validate_client_assertion(token, 'jwks_uri')['iss'] == TEST_APP_CLIENT_ID
+            payload, _ = validator._decode_and_validate_client_assertion(token, 'jwks_uri')
+            assert payload['iss'] == TEST_APP_CLIENT_ID
 
 
 @pytest.mark.django_db
