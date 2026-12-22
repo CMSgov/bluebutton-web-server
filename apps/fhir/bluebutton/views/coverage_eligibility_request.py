@@ -18,6 +18,7 @@ from apps.versions import Versions
 class CoverageEligibilityRequestView(APIView):
     """Coverage Eligibility Request view for handling incoming HETS requests"""
 
+    # As we get further into implementation, may uncomment these, not sure at the moment
     # parser_classes = [JSONParser, FHIRParser]
     # renderer_classes = [FHIRRenderer, JSONRenderer]
     # throttle_classes = [TokenRateThrottle]
