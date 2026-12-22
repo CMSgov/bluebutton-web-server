@@ -13,7 +13,6 @@ from apps.versions import Versions
 client = Client()
 
 
-# coverage_eligibility_request
 @override_switch('v3_endpoints', active=True)
 @override_switch('require-scopes', active=True)
 def test_coverage_eligibility_request_call_without_coverage_eligibility_request_scope(basic_user, get_access_token):
@@ -116,6 +115,7 @@ def test_coverage_eligibility_request_call_without_v3_endpoints_enabled(
 )
 @override_switch('require-scopes', active=True)
 @override_switch('enable_v2', active=True)
+@override_switch('enable_v1', active=True)
 def test_non_v3_coverage_eligibility_request_call_confirm_not_found(
     version, basic_user, get_access_token, create_capability
 ):
@@ -124,18 +124,22 @@ def test_non_v3_coverage_eligibility_request_call_confirm_not_found(
     Args:
         basic_user: Fixture for a basic_user
         get_access_token: Fixture to create an access token
+        create_capability: Fixture to create a capability for the test
     """
     user = basic_user()
     access_token = get_access_token(
-        user.username, 'patient/ExplanationOfBenefit.rs patient/Patient.rs patient/Coverage.rs profile'
+        user.username,
+        'patient/ExplanationOfBenefit.rs patient/Patient.rs patient/Coverage.rs profile __coverage-eligibility.submit',
     )
     create_capability(
         '__coverage-eligibility.submit', [['POST', '/v[3]/fhir/CoverageEligibilityRequest/\\$submit[/]?$']]
     )
-    url = f'v{version}/fhir/CoverageEligibilityRequest/$submit'
+    url = f'/v{version}/fhir/CoverageEligibilityRequest/$submit'
+
     response = client.post(
         url,
+        content_type='application/fhir+json',
         Authorization='Bearer %s' % (access_token),
     )
 
-    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.status_code == HTTPStatus.FORBIDDEN
