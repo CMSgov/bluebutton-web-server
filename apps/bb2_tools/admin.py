@@ -2,11 +2,10 @@ import json
 
 from django import forms
 from django.contrib import admin
-from django.db import transaction
 from django.db.models import Count, DateTimeField, Max, Min, Q
 from django.db.models.functions import Trunc
 from django.utils.html import format_html, format_html_join
-from oauth2_provider.models import AccessToken, RefreshToken, get_application_model
+from oauth2_provider.models import AccessToken, RefreshToken, get_application_model, transaction
 
 from apps.accounts.models import UserProfile
 from apps.bb2_tools.constants import BB2_TOOLS_PATH, LINK_REF_FMT, SPLUNK_DASHBOARDS, TOKEN_VIEWERS
@@ -14,7 +13,6 @@ from apps.bb2_tools.models import (
     AccessTokenStats,
     ApplicationStats,
     ArchivedTokenStats,
-    ATestModel,
     BeneficiaryDashboard,
     DummyAdminObject,
     MyAccessTokenViewer,
@@ -24,7 +22,7 @@ from apps.bb2_tools.models import (
     UserStats,
 )
 from apps.constants import USER_TYPE_BENEFICIARY, USER_TYPE_DEV
-from apps.dot_ext.models import ArchivedToken
+from apps.dot_ext.models import Application, ArchivedToken
 from apps.fhir.bluebutton.utils import get_v2_patient_by_id
 
 
@@ -479,7 +477,7 @@ class MyArchivedTokenViewerAdmin(ReadOnlyAdmin):
     raw_id_fields = ('user', 'application')
 
 
-@admin.register(DummyAdminObject)
+# @admin.register(DummyAdminObject)
 class BlueButtonAPISplunkLauncherAdmin(ReadOnlyAdmin):
     change_list_template = 'admin/bb2_splunk_dashboards_change_list.html'
 
@@ -787,15 +785,11 @@ class UserTypeFilter(admin.SimpleListFilter):
 
 
 class ATestForm(forms.ModelForm):
-    field = forms.NullBooleanField(label='field')
-
     def clean(self):
         with transaction.atomic():
-            ATestModel(field=None).save()
-
-        return
+            Application(agree=None).save()
 
 
-@admin.register(ATestModel)
+@admin.register(DummyAdminObject)
 class ATestAdminWithErrors(admin.ModelAdmin):
     form = ATestForm
