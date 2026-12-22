@@ -242,11 +242,9 @@ a {
                 {% if relationships %}<span id=whenSelected hidden>{% endif %}
                     {% if not error %}
                     <p class="ds-text-heading--xl ds-u-margin-bottom--3" style="margin-top: 16px; margin-bottom: 16px !important; color: #262626;">
-                    {% blocktranslate %} 
                         <span id="shareWhoseMedicare">
-                            Share your Medicare information with
+                            {% trans "Share your Medicare information with " %}
                         </span>
-                    {% endblocktranslate %}
                         <a style="text-decoration: underline;" href="{{ application.website_uri }}" target="_blank">{{ application.name }}</a>
                     </p>
 
