@@ -143,3 +143,36 @@ def test_non_v3_coverage_eligibility_request_call_confirm_not_found(
     )
 
     assert response.status_code == HTTPStatus.FORBIDDEN
+
+
+@override_switch('v3_endpoints', active=True)
+@override_switch('require-scopes', active=True)
+def test_mock_get_coverage_eligibility_request_call(basic_user, get_access_token, create_capability):
+    """Ensure that a GET call to the CER endpoint, even with having the scope, results in a 403
+
+    Args:
+        basic_user: Fixture for a basic_user
+        get_access_token: Fixture to create an access token
+        create_capability: Fixture to create a capabilities_protectedcapability record
+    """
+    user = basic_user(
+        username='damon',
+        first_name='Damon',
+        last_name='Mychart',
+        fhir_id_v2='custom_fhir_id',
+        fhir_id_v3=SAMPLE_CAN_USER_FHIR_ID_V3,
+    )
+    access_token = get_access_token(
+        user.username,
+        'patient/ExplanationOfBenefit.rs patient/Patient.rs patient/Coverage.rs __coverage-eligibility.submit',
+    )
+
+    create_capability(
+        COVERAGE_ELIGIBILITY_REQUEST_SCOPE, [['POST', '/v[3]/fhir/CoverageEligibilityRequest/\\$submit[/]?$']]
+    )
+
+    response = client.get(
+        reverse('bb_oauth_fhir_coverage_eligibility_request'), Authorization='Bearer %s' % (access_token)
+    )
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
