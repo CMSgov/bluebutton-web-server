@@ -54,10 +54,12 @@ from apps.dot_ext.constants import (
     JWT_TICKET_TYPE,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
+    RESOURCE_SERVER_AUD_TYPE,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
+    TRUST_FRAMEWORK_AUD_TYPE,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
 )
@@ -979,11 +981,11 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
-            if payload.get('aud') == ALIGNED_NETWORKS_AUDIENCE and payload.get('aud_type') != 'trust_framework':
+            if payload.get('aud') == ALIGNED_NETWORKS_AUDIENCE and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE:
                 self._log_failure(error_message='JWT aud_type is not trust_framework for aligned networks audience')
                 raise InvalidRequestError
 
-            if payload.get('aud') == audience_token_endpoint and payload.get('aud_type') != 'resource_server':
+            if payload.get('aud') == audience_token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE:
                 self._log_failure(error_message='JWT aud_type is not resource_server for token endpoint audience')
                 raise InvalidRequestError
 
