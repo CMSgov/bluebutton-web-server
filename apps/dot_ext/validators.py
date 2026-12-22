@@ -34,6 +34,7 @@ from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 
 from apps.constants import ACCEPTED_JWT_ALGORITHMS
 from apps.dot_ext.constants import (
+    ALIGNED_NETWORKS_AUDIENCE,
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_SUPPORTED_TYPES,
@@ -49,7 +50,6 @@ from apps.dot_ext.constants import (
     ENCRYPTION_TYPES,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
-    JWT_AUD_TYPES,
     JWT_REQUIRED_PARAMS,
     JWT_TICKET_TYPE,
     PARAMETERS_ID_MATCH_META,
@@ -944,6 +944,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             # Get the signing key from the JWKS URI
             signing_key = self._get_signing_key(subject_token, jwks_uri)
             host = _start_url_with_http_or_https(settings.HOSTNAME_URL)
+            audience_token_endpoint = host + reverse('oauth2_provider_v3:token-v3')
             try:
                 # pyjwt (decode_complete) handles:
                 # header - alg in allowed alg list, kid present
@@ -953,7 +954,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                     signing_key,
                     issuer=self.app.client_id,
                     subject=self.app.client_id,
-                    audience=host + reverse('oauth2_provider_v3:token-v3'),
+                    audience=[audience_token_endpoint, ALIGNED_NETWORKS_AUDIENCE],
                     leeway=timedelta(minutes=1),
                     options={
                         'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
@@ -978,8 +979,12 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
-            if payload.get('aud_type') not in JWT_AUD_TYPES:
-                self._log_failure(error_message='JWT aud_type is not an accepted type')
+            if payload.get('aud') == ALIGNED_NETWORKS_AUDIENCE and payload.get('aud_type') != 'trust_framework':
+                self._log_failure(error_message='JWT aud_type is not trust_framework for aligned networks audience')
+                raise InvalidRequestError
+
+            if payload.get('aud') == audience_token_endpoint and payload.get('aud_type') != 'resource_server':
+                self._log_failure(error_message='JWT aud_type is not resource_server for token endpoint audience')
                 raise InvalidRequestError
 
             if payload.get('ticket_type') != JWT_TICKET_TYPE:
