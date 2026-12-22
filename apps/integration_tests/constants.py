@@ -909,7 +909,7 @@ EXPECTED_LOGGING_EVENTS = [
     {
         # auth link
         'schema': LOG_MIDDLEWARE_TESTCLIENT_AUTHLINK_EVENT_SCHEMA,
-        'path': '/testclient/authorize-link-v2',
+        'path': '/testclient/authorize-link-v3',
     },
     {
         # authorize as a bene
@@ -1101,7 +1101,6 @@ MSLSX_TXT_FLD_FRED_MBI_VAL = '2SW4N00AA00'
 HOME_LNK_TXT_TESTCLIENT = 'Test Client'
 
 # TestClient
-TESTCLIENT_BTN_GET_TOKEN_V2 = 'Get a Sample Authorization Token'
 TESTCLIENT_BTN_GET_TOKEN_V3 = 'Get a Sample Authorization Token (v3)'
 TESTCLIENT_BTN_AUTH_AS_BENE_ENGLISH = 'Authorize as a Beneficiary'
 TESTCLIENT_BTN_AUTH_AS_BENE_SPANISH = 'Authorize as a Beneficiary (Spanish)'
@@ -1146,11 +1145,11 @@ USER_ACTIVATE_BAD_KEY_MSG = 'There may be an issue with your account. Contact us
 USER_LNK_TXT_ACCT_LOGOUT = 'Logout'
 
 # language and localization checking
-AUTH_SCREEN_ID_LANG = 'connect_app'
+AUTH_SCREEN_ID_LANG = 'shareWhoseMedicare'
 AUTH_SCREEN_ID_END_DATE = 'permission_end_date'
-AUTH_SCREEN_ID_EXPIRE_INFO = 'permission_expire_info'
-AUTH_SCREEN_ES_TXT = 'Desea compartir sus datos de Medicare'
-AUTH_SCREEN_EN_TXT = 'Connect your Medicare claims'
+AUTH_SCREEN_ID_EXPIRE_INFO = 'storybook-root'
+AUTH_SCREEN_ES_TXT = 'Comparta su información de Medicare con'
+AUTH_SCREEN_EN_TXT = 'Share your Medicare information with'
 AUTH_SCREEN_EN_EXPIRE_INFO_TXT = 'TestApp will have access to your data for 13 months, until'
 AUTH_SCREEN_ES_EXPIRE_INFO_TXT = 'TestApp tendrá acceso a sus datos durante 13 meses, hasta el'
 # regex for date formats
@@ -1231,7 +1230,7 @@ WAIT_SECONDS = {
 CHECK_TESTCLIENT_START_PAGE = {
     'display': "Check it's on 'Test Client' start page",
     'action': Action.FIND,
-    'params': [30, By.LINK_TEXT, TESTCLIENT_BTN_GET_TOKEN_V2],
+    'params': [30, By.LINK_TEXT, TESTCLIENT_BTN_GET_TOKEN_V3],
 }
 
 CLICK_TESTCLIENT_LINK = {
@@ -1244,12 +1243,6 @@ CLICK_RESTART_TESTCLIENT = {
     'display': "Click link 'restart testclient'",
     'action': Action.FIND_CLICK,
     'params': [30, By.LINK_TEXT, TESTCLIENT_LNK_TXT_RESTART],
-}
-
-CLICK_BUTTON_GET_SAMPLE_TOKEN_V1_V2 = {
-    'display': 'Click button to get sample v1/v2 authorization token',
-    'action': Action.FIND_CLICK,
-    'params': [30, By.LINK_TEXT, TESTCLIENT_BTN_GET_TOKEN_V2],
 }
 
 CLICK_BUTTON_GET_SAMPLE_TOKEN_V3 = {
@@ -1347,12 +1340,6 @@ TESTCLIENT_HOME = [
     WAIT_SECONDS,
 ]
 
-SEQ_REACH_AUTHORIZE_BTN_V1_V2 = [
-    {'display': 'Load BB2 Landing Page ...', 'action': Action.LOAD_PAGE, 'params': [HOSTNAME_URL]},
-    {'sequence': TESTCLIENT_HOME},
-    CLICK_BUTTON_GET_SAMPLE_TOKEN_V1_V2,
-]
-
 SEQ_REACH_AUTHORIZE_BTN_V3 = [
     {'display': 'Load BB2 Landing Page ...', 'action': Action.LOAD_PAGE, 'params': [HOSTNAME_URL]},
     {'sequence': TESTCLIENT_HOME},
@@ -1360,7 +1347,7 @@ SEQ_REACH_AUTHORIZE_BTN_V3 = [
 ]
 
 SEQ_AUTHORIZE_START_SPANISH = [
-    {'sequence': SEQ_REACH_AUTHORIZE_BTN_V1_V2},
+    {'sequence': SEQ_REACH_AUTHORIZE_BTN_V3},
     {
         'display': 'Check authorize link for PKCE challenge info present',
         'action': Action.CHECK_PKCE_CHALLENGE,
@@ -1379,29 +1366,11 @@ SEQ_AUTHORIZE_START_SPANISH = [
 
 SEQ_AUTHORIZE_RESTART = [
     CLICK_RESTART_TESTCLIENT,
-    CLICK_BUTTON_GET_SAMPLE_TOKEN_V1_V2,
+    CLICK_BUTTON_GET_SAMPLE_TOKEN_V3,
     {
         'display': "Click link 'Authorize as a Beneficiary' - start authorization",
         'action': Action.FIND_CLICK,
         'params': [30, By.LINK_TEXT, TESTCLIENT_BTN_AUTH_AS_BENE_ENGLISH],
-    },
-]
-
-SEQ_AUTHORIZE_PKCE_START_V1_V2 = [
-    {'sequence': SEQ_REACH_AUTHORIZE_BTN_V1_V2},
-    {
-        'display': 'Check authorize link for PKCE challenge info present',
-        'action': Action.CHECK_PKCE_CHALLENGE,
-        'params': [20, By.TAG_NAME, TAG_FOR_AUTHORIZE_LINK, True],
-    },
-    {
-        'display': "Click link 'Authorize as a Beneficiary' - start authorization",
-        'action': Action.FIND_CLICK,
-        'params': [30, By.LINK_TEXT, TESTCLIENT_BTN_AUTH_AS_BENE_ENGLISH],
-    },
-    {
-        'display': 'Check access denied error',
-        'action': Action.CHECK_ACCESS_DENIED_ERROR,
     },
 ]
 
@@ -1426,7 +1395,7 @@ SEQ_AUTHORIZE_PKCE_START_V3 = [
 SEQ_AUTHORIZE_LANG_PARAM_START = [
     {'display': 'Load BB2 Landing Page ...', 'action': Action.LOAD_PAGE, 'params': [HOSTNAME_URL]},
     {'sequence': TESTCLIENT_HOME},
-    CLICK_BUTTON_GET_SAMPLE_TOKEN_V1_V2,
+    CLICK_BUTTON_GET_SAMPLE_TOKEN_V3,
     {
         'display': 'Call authorize endpoint with lang param - start authorization',
         'action': Action.COPY_LINK_AND_LOAD_WITH_PARAM,
@@ -1436,88 +1405,6 @@ SEQ_AUTHORIZE_LANG_PARAM_START = [
         'display': 'Check access denied error',
         'action': Action.CHECK_ACCESS_DENIED_ERROR,
     },
-]
-
-SEQ_QUERY_FHIR_RESOURCES_V2 = [
-    {
-        'display': "Click 'Patient' on FHIR resources page",
-        'action': Action.FIND_CLICK,
-        'params': [20, By.LINK_TEXT, FHIR_LNK_TXT_PATIENT],
-    },
-    {
-        'display': 'Check Patient result page title',
-        'action': Action.CHECK,
-        'params': [20, By.TAG_NAME, LAB_FHIR_RESULTPAGE_H2, TESTCLIENT_RESOURCE_LABEL_FMT, FHIR_LNK_TXT_PATIENT],
-    },
-    {'sequence': TESTCLIENT_HOME},
-    {
-        'display': "Click 'Coverage' on FHIR resources page",
-        'action': Action.FIND_CLICK,
-        'params': [20, By.LINK_TEXT, FHIR_LNK_TXT_COVERAGE],
-    },
-    {
-        'display': 'Check Coverage result page title',
-        'action': Action.CHECK,
-        'params': [20, By.TAG_NAME, LAB_FHIR_RESULTPAGE_H2, TESTCLIENT_BUNDLE_LABEL_FMT, FHIR_LNK_TXT_COVERAGE],
-    },
-    {
-        'display': "Check and click Coverage result page navigation links 'last'",
-        'action': Action.FIND_CLICK,
-        'params': [20, By.LINK_TEXT, FHIR_LNK_TXT_NAV_LAST],
-    },
-    {'sequence': TESTCLIENT_HOME},
-    CLICK_EOB_LINK,
-    {
-        'display': 'Check ExplanationOfBenefit result page title',
-        'action': Action.CHECK,
-        'params': [20, By.TAG_NAME, LAB_FHIR_RESULTPAGE_H2, TESTCLIENT_BUNDLE_LABEL_FMT, FHIR_LNK_TXT_EOB],
-    },
-    {
-        'display': "Check and click ExplanationOfBenefit result page navigation links 'last'",
-        'action': Action.FIND_CLICK,
-        'params': [20, By.LINK_TEXT, FHIR_LNK_TXT_NAV_LAST],
-    },
-    {'sequence': TESTCLIENT_HOME},
-    {
-        'display': "Click 'Profile' on FHIR resources page",
-        'action': Action.FIND_CLICK,
-        'params': [20, By.LINK_TEXT, FHIR_LNK_TXT_PROFILE],
-    },
-    WAIT_SECONDS,
-    {
-        'display': 'Check Profile result page title',
-        'action': Action.CHECK,
-        'params': [
-            20,
-            By.TAG_NAME,
-            LAB_FHIR_RESULTPAGE_H2,
-            TESTCLIENT_RESOURCE_LABEL_FMT,
-            f'{FHIR_LNK_TXT_PROFILE} (OIDC Userinfo)',
-        ],
-    },
-    {'sequence': TESTCLIENT_HOME},
-    {
-        'display': "Click 'FHIR Metadata' on FHIR resources page",
-        'action': Action.FIND_CLICK,
-        'params': [20, By.LINK_TEXT, FHIR_LNK_TXT_METADATA],
-    },
-    {
-        'display': 'Check FHIR Metadata result page title',
-        'action': Action.CHECK,
-        'params': [20, By.TAG_NAME, LAB_FHIR_RESULTPAGE_H2, TESTCLIENT_RESOURCE_LABEL_FMT, FHIR_LNK_TXT_METADATA],
-    },
-    {'sequence': TESTCLIENT_HOME},
-    {
-        'display': "Click 'OIDC Discovery' on FHIR resources page",
-        'action': Action.FIND_CLICK,
-        'params': [20, By.LINK_TEXT, FHIR_LNK_TXT_OIDC_DISCOVERY],
-    },
-    {
-        'display': 'Check OIDC Discovery result page title',
-        'action': Action.CHECK,
-        'params': [20, By.TAG_NAME, LAB_FHIR_RESULTPAGE_H2, TESTCLIENT_RESOURCE_LABEL_FMT, FHIR_LNK_TXT_OIDC_DISCOVERY],
-    },
-    {'sequence': TESTCLIENT_HOME},
 ]
 
 SEQ_QUERY_FHIR_RESOURCES_V3 = [
@@ -1734,40 +1621,21 @@ SEQ_CHECK_SCOPES = [
 ]
 
 TESTS = {
-    'auth_grant_fhir_calls_v2': [
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
-        CALL_LOGIN_BBUSER_09003,
-        CLICK_AGREE_ACCESS,
-        {'sequence': SEQ_QUERY_FHIR_RESOURCES_V2},
-    ],
     'auth_grant_fhir_calls_v3': [
         {'sequence': SEQ_AUTHORIZE_PKCE_START_V3},
         CALL_LOGIN_BBUSER_09003,
         CLICK_AGREE_ACCESS,
         {'sequence': SEQ_QUERY_FHIR_RESOURCES_V3},
     ],
-    'auth_deny_fhir_calls_v2': [
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
-        CALL_LOGIN_BBUSER_09003,
-        CLICK_DENY_ACCESS,
-        CHECK_TESTCLIENT_START_PAGE,
-    ],
-    'auth_grant_w_no_demo_v2': [
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
-        CALL_LOGIN_BBUSER_09003,
-        CLICK_RADIO_NOT_SHARE,
-        CLICK_AGREE_ACCESS,
-        {'sequence': SEQ_QUERY_FHIR_RESOURCES_NO_DEMO},
-    ],
     'auth_grant_w_no_demo_new_perm_screen': [
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
+        {'sequence': SEQ_AUTHORIZE_PKCE_START_V3},
         CALL_LOGIN_BBUSER_09003,
         CLICK_RADIO_NOT_SHARE_NEW_PERM_SCREEN,
         CLICK_AGREE_ACCESS,
         {'sequence': SEQ_QUERY_FHIR_RESOURCES_NO_DEMO},
     ],
     'authorize_lang_english_button': [
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
+        {'sequence': SEQ_AUTHORIZE_PKCE_START_V3},
         CALL_LOGIN_BBUSER_09003,
         WAIT_SECONDS,
         WAIT_SECONDS,
@@ -1791,15 +1659,6 @@ TESTS = {
         # the 'approve' and 'deny' button click not using locale based text
         # so it is lang agnostic
         CLICK_AGREE_ACCESS,
-    ],
-    'authorize_get_v2_scopes': [
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
-        CALL_LOGIN_BBUSER_09003,
-        WAIT_SECONDS,
-        WAIT_SECONDS,
-        CLICK_AGREE_ACCESS,
-        # Check the different scopes that have been returned
-        {'sequence': SEQ_CHECK_SCOPES},
     ],
     'samhsa_box_checked_eob_response_v3': [
         {'sequence': SEQ_AUTHORIZE_PKCE_START_V3},
@@ -1836,7 +1695,7 @@ TESTS = {
 SPANISH_TESTS = {
     'toggle_language': [
         # kick off default test client
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
+        {'sequence': SEQ_AUTHORIZE_PKCE_START_V3},
         CALL_LOGIN_BBUSER_09003,
         # Wait to make sure we're logged in because login page also has Spanish link
         WAIT_SECONDS,
@@ -2204,7 +2063,7 @@ ACCT_TESTS = {
     ],
     # call authorize twice (1st call and 2nd call) - only 1st call emit email notification
     'first_api_call_email': [
-        {'sequence': SEQ_AUTHORIZE_PKCE_START_V1_V2},
+        {'sequence': SEQ_AUTHORIZE_PKCE_START_V3},
         CALL_LOGIN_BBUSER_09003,
         CLICK_AGREE_ACCESS,
         VALIDATE_1ST_APP_CREATED_EMAIL,
