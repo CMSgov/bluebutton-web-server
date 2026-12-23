@@ -56,6 +56,8 @@ from apps.dot_ext.constants import (
     PATIENT_ID_MATCH_META,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TICKET_CONTINUATION_INVALID_ERROR,
+    TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR,
     TICKET_REVOCATION_CHECK_FAILED_ERROR,
     TICKET_REVOCATION_MAX_BITSTRING_BYTES,
     TICKET_REVOCATION_MAX_RESPONSE_BYTES,
@@ -220,12 +222,6 @@ class BaseTokenRequestValidator(ABC, JWTLoggingMixin):
             self._log_failure(error_message=f'client_secret should not be included in {self.call_type} call')
             raise InvalidRequestError(f'client_secret should not be included in {self.call_type} call')
 
-        self._check_revocation()
-
-        return None
-
-    def _check_revocation(self) -> None:
-        """Hook for validators whose requests carry revocation info"""
         return None
 
     def check_if_call_is_allowed(self, version: int) -> None | JsonResponse:
@@ -307,6 +303,9 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
     # Populated by _check_revocation when the ticket carries a status list pointer
     revocation_url: str | None = None
     revocation_index: int | None = None
+    # Populated by _check_continuation; refresh_until of None with issue_refresh_token means indefinite
+    issue_refresh_token: bool = False
+    refresh_until: datetime | None = None
 
     def _get_supported_types(self) -> list[str]:
         """Returns the list of supported types for the Smart Permission Ticket Validator."""
@@ -318,8 +317,76 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
         """
         return SMART_PERMISSION_TICKET_REQUIRED_PARAMS
 
-    def _check_revocation(self) -> None:
-        """Checks the ticket (subject_token) against the issuer's published bitstring status list.
+    def validate_request_params(self):
+        """Runs the shared request param checks, then checks the ticket's continuation and revocation claims.
+
+        Returns:
+            JsonResponse or None: the base class's 400 response if params are missing, else None
+        """
+        result = super().validate_request_params()
+        if result is not None:
+            return result
+
+        ticket = self._decode_ticket()
+        self._check_continuation(ticket)
+        self._check_revocation(ticket)
+        return None
+
+    def _decode_ticket(self) -> dict:
+        """Decodes the ticket (subject_token) claims. Signature validation of the ticket happens separately.
+
+        Raises:
+            InvalidRequestError: if the ticket cannot be decoded
+        """
+        try:
+            return jwt.decode(self.request.POST.get('subject_token', ''), options={'verify_signature': False})
+        except jwt.PyJWTError as e:
+            self._log_failure(error_message=f'subject_token could not be decoded: {e}')
+            raise InvalidRequestError('subject_token is malformed')
+
+    def _check_continuation(self, ticket: dict) -> None:
+        """Determines whether a refresh token may be issued, based on the ticket's continuation claim.
+
+        "continuation": {"refresh_until": 1767225600}  (Unix timestamp, or null for indefinite)
+        A refresh token is only issued when continuation.refresh_until is present and not already past,
+        and derived refresh tokens SHALL NOT remain valid beyond refresh_until.
+
+        Raises:
+            InvalidRequestError: if the claim is malformed, or continuation is present without revocation
+        """
+        if 'continuation' not in ticket:
+            return None
+
+        continuation = ticket['continuation']
+        if not isinstance(continuation, dict):
+            self._log_failure(error_message=f'Invalid continuation claim in subject_token: {continuation}')
+            raise InvalidRequestError(TICKET_CONTINUATION_INVALID_ERROR)
+
+        # Any ticket carrying continuation MUST also carry revocation
+        if ticket.get('revocation') is None:
+            self._log_failure(error_message='subject_token carries continuation without revocation')
+            raise InvalidRequestError(TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR)
+
+        if 'refresh_until' not in continuation:
+            return None
+
+        refresh_until = continuation['refresh_until']
+        if refresh_until is None:
+            self.issue_refresh_token, self.refresh_until = True, None
+            return None
+
+        refresh_until_dt = parse_refresh_until(refresh_until)
+        if refresh_until_dt is None:
+            self._log_failure(error_message=f'Invalid continuation.refresh_until in subject_token: {refresh_until}')
+            raise InvalidRequestError(TICKET_CONTINUATION_INVALID_ERROR)
+
+        # A refresh token that could never be used is not issued
+        if refresh_until_dt > datetime.now(timezone.utc):
+            self.issue_refresh_token, self.refresh_until = True, refresh_until_dt
+        return None
+
+    def _check_revocation(self, ticket: dict) -> None:
+        """Checks the ticket against the issuer's published bitstring status list.
 
         The ticket may carry a status list pointer:
             "revocation": {"url": "https://issuer.example/.well-known/status/patient-access", "index": 4722}
@@ -327,17 +394,11 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
         A 1 at the zero-based index means the ticket is revoked; a 0 means it is not.
 
         TODO: when refresh token requests come in, re-check the revocation url/index stored on the
-        AccessTokenExtension (revocation_url/revocation_index) and carry them forward to the new token.
+        AccessTokenExtension (revocation_url/revocation_index), which are carried forward on refresh.
 
         Raises:
-            InvalidRequestError: if the ticket is malformed, revoked, or the status cannot be verified
+            InvalidRequestError: if the revocation claim is invalid, revoked, or the status cannot be verified
         """
-        try:
-            ticket = jwt.decode(self.request.POST.get('subject_token', ''), options={'verify_signature': False})
-        except jwt.PyJWTError as e:
-            self._log_failure(error_message=f'subject_token could not be decoded: {e}')
-            raise InvalidRequestError('subject_token is malformed')
-
         revocation = ticket.get('revocation')
         if revocation is None:
             return None
@@ -358,6 +419,17 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
             raise InvalidRequestError(TICKET_REVOKED_ERROR)
 
         self.revocation_url, self.revocation_index = url, index
+        return None
+
+
+def parse_refresh_until(refresh_until: Any) -> datetime | None:
+    """Returns continuation.refresh_until (a Unix timestamp) as an aware UTC datetime, or None if it is invalid."""
+    # bool is a subclass of int, so exclude it explicitly
+    if not isinstance(refresh_until, (int, float)) or isinstance(refresh_until, bool) or refresh_until < 0:
+        return None
+    try:
+        return datetime.fromtimestamp(refresh_until, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
         return None
 
 

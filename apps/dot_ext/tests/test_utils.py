@@ -24,6 +24,7 @@ from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
     create_authorization_header,
+    create_smart_ticket_refresh_token,
     format_relationships_data,
     get_api_version_number_from_url,
     log_jwt_auth,
@@ -152,6 +153,39 @@ class TestDOTUtils(TestCase):
             revocation_url='https://trusted-issuer.org/.well-known/status/patient-access',
             revocation_index=4722,
         )
+
+    @patch('apps.dot_ext.utils.AccessTokenExtension')
+    def test_check_session_and_create_access_token_extension_stores_refresh_until(self, mock_access_token_extension):
+        refresh_until = datetime(2099, 1, 1, tzinfo=timezone.utc)
+        check_session_and_create_access_token_extension(
+            prior_include_samhsa=True,
+            grant_type='refresh_token',
+            token=self.token,
+            prior_part_d_eob_only=False,
+            session_include_samhsa=True,
+            refresh_until=refresh_until,
+        )
+
+        mock_access_token_extension.objects.get_or_create.assert_called_once_with(
+            access_token=self.token,
+            include_samhsa=True,
+            part_d_eob_only=False,
+            refresh_until=refresh_until,
+        )
+
+    @patch('apps.dot_ext.utils.RefreshToken')
+    def test_create_smart_ticket_refresh_token(self, mock_refresh_token):
+        """A refresh token tied to the access token is created and included in the response."""
+        mock_refresh_token.objects.create.return_value.token = 'new-rt'
+        body = {'access_token': 'at'}
+
+        create_smart_ticket_refresh_token(body, self.token)
+
+        assert body['refresh_token'] == 'new-rt'
+        create_kwargs = mock_refresh_token.objects.create.call_args.kwargs
+        assert create_kwargs['access_token'] is self.token
+        assert create_kwargs['user'] is self.token.user
+        assert create_kwargs['application'] is self.token.application
 
     @patch('apps.dot_ext.utils.AccessToken')
     @patch('apps.dot_ext.utils.DataAccessGrant')

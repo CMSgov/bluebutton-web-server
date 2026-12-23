@@ -585,6 +585,9 @@ SUBJECT_TOKEN_TYPE_VALUE = 'urn:ietf:params:oauth:token-type:jwt'
 # SMART Permission Ticket revocation (bitstring status list) checking
 TICKET_REVOKED_ERROR = 'Access has been revoked'
 TICKET_REVOCATION_CHECK_FAILED_ERROR = 'Unable to verify ticket status'
+TICKET_CONTINUATION_INVALID_ERROR = 'subject_token continuation claim is invalid'
+TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR = 'subject_token continuation claim requires a revocation claim'
+REFRESH_UNTIL_EXCEEDED_ERROR = 'Refresh token is no longer valid; ticket continuation has ended'
 TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS = 5
 TICKET_REVOCATION_MAX_RESPONSE_BYTES = 1024 * 1024
 TICKET_REVOCATION_MAX_BITSTRING_BYTES = 16 * 1024 * 1024

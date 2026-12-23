@@ -45,6 +45,8 @@ from apps.dot_ext.constants import (
     JWT_REQUIRED_PARAMS,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TICKET_CONTINUATION_INVALID_ERROR,
+    TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR,
     TICKET_REVOCATION_CHECK_FAILED_ERROR,
     TICKET_REVOCATION_MAX_RESPONSE_BYTES,
     TICKET_REVOKED_ERROR,
@@ -1247,11 +1249,13 @@ def make_status_list_response(bitstring: bytes, urlsafe: bool = True) -> MagicMo
     return response
 
 
-def make_ticket_validator(revocation) -> SmartPermissionTicketTokenRequestValidator:
+def make_ticket_validator(revocation, continuation=None) -> SmartPermissionTicketTokenRequestValidator:
     validator = make_validator(SmartPermissionTicketTokenRequestValidator)
     claims = {'iss': 'https://trusted-issuer.org'}
     if revocation is not None:
         claims['revocation'] = revocation
+    if continuation is not None:
+        claims['continuation'] = continuation
     validator.request.POST = {
         **VALID_POST_DATA[SmartPermissionTicketTokenRequestValidator],
         'subject_token': jwt.encode(claims, TICKET_SIGNING_SECRET, algorithm='HS256'),
@@ -1379,3 +1383,80 @@ def test_validate_request_params_revocation_bitstring_too_large(mock_get):
     with pytest.raises(InvalidRequestError) as exc_info:
         validator.validate_request_params()
     assert TICKET_REVOCATION_CHECK_FAILED_ERROR in str(exc_info.value)
+
+
+FUTURE_REFRESH_UNTIL = int(datetime.datetime(2099, 1, 1, tzinfo=timezone.utc).timestamp())
+PAST_REFRESH_UNTIL = int(datetime.datetime(2000, 1, 1, tzinfo=timezone.utc).timestamp())
+
+
+@pytest.mark.parametrize(
+    'continuation, expected_issue_refresh_token, expected_refresh_until',
+    [
+        # No continuation claim: no refresh token
+        (None, False, None),
+        # continuation.refresh_until absent: no refresh token
+        ({}, False, None),
+        # refresh_until null means indefinite continuation
+        ({'refresh_until': None}, True, None),
+        (
+            {'refresh_until': FUTURE_REFRESH_UNTIL},
+            True,
+            datetime.datetime(2099, 1, 1, tzinfo=timezone.utc),
+        ),
+        # Continuation that has already ended does not yield a refresh token
+        ({'refresh_until': PAST_REFRESH_UNTIL}, False, None),
+    ],
+)
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_ticket_continuation(
+    mock_get, continuation, expected_issue_refresh_token, expected_refresh_until
+):
+    mock_get.return_value = make_status_list_response(REVOCATION_BITSTRING)
+    validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 0}, continuation)
+
+    assert validator.validate_request_params() is None
+    assert validator.issue_refresh_token is expected_issue_refresh_token
+    assert validator.refresh_until == expected_refresh_until
+
+
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_continuation_requires_revocation(mock_get):
+    validator = make_ticket_validator(None, {'refresh_until': FUTURE_REFRESH_UNTIL})
+
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+    assert TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR in str(exc_info.value)
+    assert validator.issue_refresh_token is False
+    mock_get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'continuation',
+    [
+        'not-an-object',
+        {'refresh_until': 'tomorrow'},
+        {'refresh_until': True},
+        {'refresh_until': -1},
+        {'refresh_until': 10**20},
+    ],
+)
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_invalid_continuation_claim(mock_get, continuation):
+    validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 0}, continuation)
+
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+    assert TICKET_CONTINUATION_INVALID_ERROR in str(exc_info.value)
+    assert validator.issue_refresh_token is False
+    mock_get.assert_not_called()
+
+
+@patch('apps.dot_ext.validators.requests.get')
+def test_validate_request_params_revoked_ticket_with_continuation_rejected(mock_get):
+    mock_get.return_value = make_status_list_response(REVOCATION_BITSTRING)
+    # Index 2 is revoked in REVOCATION_BITSTRING
+    validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 2}, {'refresh_until': None})
+
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+    assert TICKET_REVOKED_ERROR in str(exc_info.value)
