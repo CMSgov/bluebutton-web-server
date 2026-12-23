@@ -20,7 +20,7 @@ HEADERS = {
 PRINTABLE_SPECIAL_ASCII = '!"#$%&\'()*+,-/:;=?@[\\]^_`{|}~'
 
 # Required claim fields for JWT-based flows (common to all)
-CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp']
+CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp', 'iat']
 # Required claim fields for token exchange
 TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + ['iat']
 # Client Credentials Flow also requires the 'extensions' claim (smart extension)
@@ -34,12 +34,6 @@ SMART_PERMISSION_TICKET_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['subject_token'
 # Required fields in a Smart Permission Ticket
 SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + [
     'iat',
-    'aud_type',
-    'ticket_type',
-    'subject',
-    'subject_identity_evidence',
-    'presenter_binding',
-    'smart_scopes',
 ]
 # Required params for calculating jkw thumbprint
 ENCRYPTION_TYPES = {

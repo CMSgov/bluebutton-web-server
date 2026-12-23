@@ -40,6 +40,7 @@ from apps.dot_ext.constants import (
     IDME_LOWER_ISS,
     JWT_REQUIRED_PARAMS,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
+    SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_TYPE,
 )
@@ -62,6 +63,10 @@ CLIENT_ASSERTION_PAYLOAD = {
     'jti': 'payload',
     'exp': datetime.datetime.now(timezone.utc).timestamp(),
 }
+WITH_IAT = {
+    'iat': datetime.datetime.now(timezone.utc).timestamp(),
+}
+
 EXTENSIONS_PAYLOAD = {
     'extensions': {
         'cms_smart': {
@@ -222,7 +227,7 @@ class ValidateURLTests(TestCase):
     [
         (AsymmetricAuthJWTValidator, CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS),
         (CMSAlignedNetworksJWTValidator, CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS),
-        (SmartPermissionTicketJWTValidator, CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS),
+        (SmartPermissionTicketJWTValidator, SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS),
     ],
 )
 def test_get_required_fields(validator_class, expected_fields):
@@ -604,6 +609,7 @@ def test_decode_and_validate_client_assertion_signature_against_registered_key(
         'aud': _start_url_with_http_or_https(settings.HOSTNAME_URL) + reverse('oauth2_provider_v3:token-v3'),
         'jti': f'signature-test-{signing_with_registered_key}-{validator_class.__name__}',
         'exp': datetime.datetime.now(timezone.utc).timestamp() + 60,
+        'iat': datetime.datetime.now(timezone.utc).timestamp(),
     }
     token = jwt.encode(
         payload,

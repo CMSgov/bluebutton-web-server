@@ -913,7 +913,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         self.thumbprint = self._calculate_thumbprint(signing_key)
         self._decode_and_validate_subject_token(self.subject_token, self.app.jwks_uri)
         # NOTE: More validation will be added here in future stories
-        return payload, signing_key
+        return None
 
     def _calculate_thumbprint(self, jwk: dict) -> str:
         """
