@@ -1,5 +1,9 @@
+import base64
+import binascii
+import json
 import os
 import re
+import zlib
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
@@ -7,6 +11,8 @@ from os import path as ospath
 from typing import Any, Union
 
 import jwt
+import requests
+import urllib3
 import waffle
 from django.conf import settings
 from django.core.cache import cache
@@ -50,6 +56,13 @@ from apps.dot_ext.constants import (
     PATIENT_ID_MATCH_META,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TICKET_CONTINUATION_INVALID_ERROR,
+    TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR,
+    TICKET_REVOCATION_CHECK_FAILED_ERROR,
+    TICKET_REVOCATION_MAX_BITSTRING_BYTES,
+    TICKET_REVOCATION_MAX_RESPONSE_BYTES,
+    TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS,
+    TICKET_REVOKED_ERROR,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
@@ -287,6 +300,12 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
 
     call_type: str = 'smart_permission_ticket'
     expected_subject_token_type: str = SUBJECT_TOKEN_TYPE_VALUE
+    # Populated by _check_revocation when the ticket carries a status list pointer
+    revocation_url: str | None = None
+    revocation_index: int | None = None
+    # Populated by _check_continuation; refresh_until of None with issue_refresh_token means indefinite
+    issue_refresh_token: bool = False
+    refresh_until: datetime | None = None
 
     def _get_supported_types(self) -> list[str]:
         """Returns the list of supported types for the Smart Permission Ticket Validator."""
@@ -297,6 +316,192 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
         Returns a list of required parameters for the token request validator to validate against the incoming request.
         """
         return SMART_PERMISSION_TICKET_REQUIRED_PARAMS
+
+    def validate_request_params(self):
+        """Runs the shared request param checks, then checks the ticket's continuation and revocation claims.
+
+        Returns:
+            JsonResponse or None: the base class's 400 response if params are missing, else None
+        """
+        result = super().validate_request_params()
+        if result is not None:
+            return result
+
+        ticket = self._decode_ticket()
+        self._check_continuation(ticket)
+        self._check_revocation(ticket)
+        return None
+
+    def _decode_ticket(self) -> dict:
+        """Decodes the ticket (subject_token) claims. Signature validation of the ticket happens separately.
+
+        Raises:
+            InvalidRequestError: if the ticket cannot be decoded
+        """
+        try:
+            return jwt.decode(self.request.POST.get('subject_token', ''), options={'verify_signature': False})
+        except jwt.PyJWTError as e:
+            self._log_failure(error_message=f'subject_token could not be decoded: {e}')
+            raise InvalidRequestError('subject_token is malformed')
+
+    def _check_continuation(self, ticket: dict) -> None:
+        """Determines whether a refresh token may be issued, based on the ticket's continuation claim.
+
+        "continuation": {"refresh_until": 1767225600}  (Unix timestamp, or null for indefinite)
+        A refresh token is only issued when continuation.refresh_until is present and not already past,
+        and derived refresh tokens SHALL NOT remain valid beyond refresh_until.
+
+        Raises:
+            InvalidRequestError: if the claim is malformed, or continuation is present without revocation
+        """
+        if 'continuation' not in ticket:
+            return None
+
+        continuation = ticket['continuation']
+        if not isinstance(continuation, dict):
+            self._log_failure(error_message=f'Invalid continuation claim in subject_token: {continuation}')
+            raise InvalidRequestError(TICKET_CONTINUATION_INVALID_ERROR)
+
+        # Any ticket carrying continuation MUST also carry revocation
+        if ticket.get('revocation') is None:
+            self._log_failure(error_message='subject_token carries continuation without revocation')
+            raise InvalidRequestError(TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR)
+
+        if 'refresh_until' not in continuation:
+            return None
+
+        refresh_until = continuation['refresh_until']
+        if refresh_until is None:
+            self.issue_refresh_token, self.refresh_until = True, None
+            return None
+
+        refresh_until_dt = parse_refresh_until(refresh_until)
+        if refresh_until_dt is None:
+            self._log_failure(error_message=f'Invalid continuation.refresh_until in subject_token: {refresh_until}')
+            raise InvalidRequestError(TICKET_CONTINUATION_INVALID_ERROR)
+
+        # A refresh token that could never be used is not issued
+        if refresh_until_dt > datetime.now(timezone.utc):
+            self.issue_refresh_token, self.refresh_until = True, refresh_until_dt
+        return None
+
+    def _check_revocation(self, ticket: dict) -> None:
+        """Checks the ticket against the issuer's published bitstring status list.
+
+        The ticket may carry a status list pointer:
+            "revocation": {"url": "https://issuer.example/.well-known/status/patient-access", "index": 4722}
+        The url serves a JSON document whose "bits" value is a base64url-encoded, gzip-compressed bitstring.
+        A 1 at the zero-based index means the ticket is revoked; a 0 means it is not.
+
+        TODO: when refresh token requests come in, re-check the revocation url/index stored on the
+        AccessTokenExtension (revocation_url/revocation_index), which are carried forward on refresh.
+
+        Raises:
+            InvalidRequestError: if the revocation claim is invalid, revoked, or the status cannot be verified
+        """
+        revocation = ticket.get('revocation')
+        if revocation is None:
+            return None
+
+        url, index = parse_revocation_pointer(revocation)
+        if url is None:
+            self._log_failure(error_message=f'Invalid revocation claim in subject_token: {revocation}')
+            raise InvalidRequestError('subject_token revocation claim is invalid')
+
+        try:
+            revoked = is_revoked_in_status_list(url, index)
+        except (requests.RequestException, urllib3.exceptions.HTTPError, ValueError) as e:
+            self._log_failure(error_message=f'Ticket revocation check against {url} failed: {e}')
+            raise InvalidRequestError(TICKET_REVOCATION_CHECK_FAILED_ERROR)
+
+        if revoked:
+            self._log_failure(error_message=f'Ticket revoked per status list {url} at index {index}')
+            raise InvalidRequestError(TICKET_REVOKED_ERROR)
+
+        self.revocation_url, self.revocation_index = url, index
+        return None
+
+
+def parse_refresh_until(refresh_until: Any) -> datetime | None:
+    """Returns continuation.refresh_until (a Unix timestamp) as an aware UTC datetime, or None if it is invalid."""
+    # bool is a subclass of int, so exclude it explicitly
+    if not isinstance(refresh_until, (int, float)) or isinstance(refresh_until, bool) or refresh_until < 0:
+        return None
+    try:
+        return datetime.fromtimestamp(refresh_until, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def parse_revocation_pointer(revocation: Any) -> tuple[str | None, int | None]:
+    """Returns (url, index) from a ticket revocation claim, or (None, None) if it is invalid."""
+    if not isinstance(revocation, dict):
+        return None, None
+    url, index = revocation.get('url'), revocation.get('index')
+    if not isinstance(url, str) or urlsplit(url).scheme.lower() != 'https':
+        return None, None
+    # bool is a subclass of int, so exclude it explicitly
+    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+        return None, None
+    return url, index
+
+
+def decode_status_list_bits(bits: str) -> bytes:
+    """Decodes a base64url (or standard base64), gzip-compressed bitstring.
+
+    Raises:
+        ValueError: if the value cannot be decoded or exceeds the allowed size
+    """
+    if not isinstance(bits, str) or not bits:
+        raise ValueError('Status list "bits" must be a non-empty string')
+    normalized = bits.strip().replace('+', '-').replace('/', '_')
+    try:
+        compressed = base64.urlsafe_b64decode(normalized + '=' * (-len(normalized) % 4))
+        # wbits offset of 16 tells zlib to expect a gzip header
+        decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        bitstring = decompressor.decompress(compressed, TICKET_REVOCATION_MAX_BITSTRING_BYTES)
+    except (binascii.Error, zlib.error) as e:
+        raise ValueError(f'Status list "bits" could not be decoded: {e}')
+    if decompressor.unconsumed_tail:
+        raise ValueError('Status list bitstring exceeds the maximum allowed size')
+    return bitstring
+
+
+def is_revoked_in_status_list(url: str, index: int) -> bool:
+    """Fetches the bitstring status list at url and returns whether the bit at index is set.
+
+    Bits are ordered most significant bit first, so index 0 is the leftmost bit of the first byte.
+
+    Raises:
+        requests.RequestException: if the status list cannot be retrieved
+        urllib3.exceptions.HTTPError: if reading the streamed response body fails
+        ValueError: if the status list is malformed or the index is out of range
+    """
+    with requests.get(
+        url,
+        timeout=TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS,
+        allow_redirects=False,
+        stream=True,
+        headers={'Accept': 'application/json'},
+    ) as response:
+        response.raise_for_status()
+        content = response.raw.read(TICKET_REVOCATION_MAX_RESPONSE_BYTES + 1, decode_content=True)
+
+    if len(content) > TICKET_REVOCATION_MAX_RESPONSE_BYTES:
+        raise ValueError('Status list response exceeds the maximum allowed size')
+
+    try:
+        status_list = json.loads(content)
+    except json.JSONDecodeError as e:
+        raise ValueError(f'Status list response is not valid JSON: {e}')
+    if not isinstance(status_list, dict):
+        raise ValueError('Status list response must be a JSON object')
+
+    bitstring = decode_status_list_bits(status_list.get('bits'))
+    byte_index, bit_offset = divmod(index, 8)
+    if byte_index >= len(bitstring):
+        raise ValueError(f'Revocation index {index} is outside the status list')
+    return bool((bitstring[byte_index] >> (7 - bit_offset)) & 1)
 
 
 class BaseJWTValidator(ABC, JWTLoggingMixin):

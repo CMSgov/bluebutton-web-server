@@ -2,6 +2,7 @@ import binascii
 import hashlib
 import os
 import re
+import secrets
 import time
 from base64 import b64decode, b64encode
 from datetime import datetime, timedelta
@@ -495,6 +496,9 @@ def check_session_and_create_access_token_extension(
     token: AccessToken,
     prior_part_d_eob_only: bool,
     session_include_samhsa: bool,
+    revocation_url: str | None = None,
+    revocation_index: int | None = None,
+    refresh_until: datetime | None = None,
 ) -> None:
     """Retrieve the include_samhsa value from the session for the authorization
     or refresh request. Requires the request object to be passed in.
@@ -506,6 +510,9 @@ def check_session_and_create_access_token_extension(
         prior_part_d_eob_only (bool): The prior part_d_eob_only for the previously existing AccessTokenExtension. Used
         to make sure that if the app setting has changed, that the prior part_d_eob_only value is preserved on a token
         refresh
+        revocation_url (str | None): SMART Permission Ticket status list url, stored when the ticket carried one
+        revocation_index (int | None): SMART Permission Ticket status list index, stored with revocation_url
+        refresh_until (datetime | None): SMART Permission Ticket continuation.refresh_until, stored when set
     """
     include_samhsa = True
 
@@ -514,9 +521,34 @@ def check_session_and_create_access_token_extension(
     else:
         include_samhsa = prior_include_samhsa
 
-    AccessTokenExtension.objects.get_or_create(
-        access_token=token, include_samhsa=include_samhsa, part_d_eob_only=prior_part_d_eob_only
+    extension_fields = {
+        'access_token': token,
+        'include_samhsa': include_samhsa,
+        'part_d_eob_only': prior_part_d_eob_only,
+    }
+    if revocation_url is not None:
+        extension_fields['revocation_url'] = revocation_url
+        extension_fields['revocation_index'] = revocation_index
+    if refresh_until is not None:
+        extension_fields['refresh_until'] = refresh_until
+
+    AccessTokenExtension.objects.get_or_create(**extension_fields)
+
+
+def create_smart_ticket_refresh_token(body: dict, token: AccessToken) -> None:
+    """Creates a refresh token for a token-exchange access token whose ticket allows continuation.
+
+    Args:
+        body (dict): The token response body, updated in place
+        token (AccessToken): The access token that was issued
+    """
+    refresh_token = RefreshToken.objects.create(
+        user=token.user,
+        token=secrets.token_urlsafe(22),
+        application=token.application,
+        access_token=token,
     )
+    body['refresh_token'] = refresh_token.token
 
 
 def check_can_token_scope_for_audit_event_scopes(scope: str) -> str:
