@@ -10,6 +10,7 @@ import pytz
 import requests
 from django.conf import settings
 from django.contrib import messages
+from django.db import connection
 from fhir.resources.bundle import Bundle
 from fhir.resources.patient import Patient
 from oauth2_provider.models import AccessToken
@@ -22,6 +23,8 @@ from apps.fhir.bluebutton.models import Crosswalk, Fhir_Response
 from apps.fhir.constants import (
     BUNDLE_RESOURCE_TYPE,
     FHIR_PARAM_FORMAT,
+    ISA_13_SEQUENCE_NAME,
+    ISA_15,
     MBI_URL,
     REQUEST_EOB_KEEP_ALIVE,
 )
@@ -1034,3 +1037,74 @@ def _extract_patient_from_response(response_data: dict) -> dict:
     elif response_data and response_data.get('resourceType') == FHIR_RES_TYPE_PATIENT:
         entry = response_data
     return entry
+
+
+def _get_next_isa_control_number() -> int:
+    """_summary_
+
+    Returns:
+        int: _description_
+    """
+    # TODO: Will this be acceptable? Do we need to make chagnes to our DB settings in base_ec2/base_local.py
+    # to ensure connections are managed appropriately?
+    # Should we convert to string here or after retrieving?
+    with connection.cursor() as cur:
+        cur.execute(f'SELECT nextval({ISA_13_SEQUENCE_NAME})')
+        control_num = cur.fetchone()[0]
+    return control_num
+
+
+def build_isa_segment_of_x12_270_request() -> str:
+    """Construct the ISA segment of the x12 270 request for HETS.
+    The entire segment must be eactly 106 characters and end in a ~. The submitter_id must be exactly 15 characters,
+    we include the ISA_15 value, which is T for test and P for production. Part of the segment also includes a ISA_13
+    value, which must be unique for each request and is pulled from a DB sequence, hets_isa_control_seq. For more
+    details on how this part of the request is structured, review the HETS connectivity guide.
+
+    Returns:
+        str: The ISA segment of the x12 270 request
+    """
+    submitter_id = settings.HETS_SUBMITTER_ID
+    # The submitter ID must be exactly 15 characters, add padding to ensure it is
+    # TODO: Make 15 a constant
+    submitter_id = submitter_id.ljust(15)
+    # CMS portion must also be exactly 15 characters, add padding to ensure it is
+    cms_portion = 'CMS'.ljust(15)
+
+    # Must be in YYMMDD format
+    request_date = datetime.now().strftime('%y%m%d')
+    # Must be in HHMM format
+    request_time = datetime.now().strftime('%H%M')
+
+    control_num = _get_next_isa_control_number()
+    # TODO: Make 9 a constant
+    control_num = str(control_num).rjust(9)
+
+    isa_fields = [
+        'ISA',
+        # Authorization information qualifier
+        '00',
+        ' ' * 10,
+        # Security information qualifier
+        '00',
+        ' ' * 10,
+        # Sender ID qualifier
+        'ZZ',
+        submitter_id,
+        # Receiver ID qualifier
+        'ZZ',
+        cms_portion,
+        request_date,
+        request_time,
+        # Repetition separator
+        '^',
+        # Interchange versio, this means X12 5010
+        '00501',
+        # Interchange control number, comes from DB sequence, must be unique for each request, and
+        # have length == 9
+        control_num,
+        '1',
+        ISA_15,
+    ]
+    isa_segment = '*'.join(isa_fields) + '~'
+    return isa_segment
