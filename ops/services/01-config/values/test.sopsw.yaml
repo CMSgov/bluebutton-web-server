@@ -104,6 +104,12 @@
 /bb/test/its-log/nonsensitive/itslog_storage_path: its-log/data
 /bb/test/its-log/nonsensitive/its_log_repo_name: cdap-its-log
 /bb/test/its-log/sensitive/itslog_apikey: ENC[AES256_GCM,data:3sx92OynYjYhjbsdPLzwAu+2dbgDPPKpwNTm5Xv3yKPHdrDd43PwdtsBsdilfreipYvzfGS+8eZF2RfbnOatxg==,iv:BH77KQAMgaUTAojUyEnleKVHR2KXMe3mlA9wcMjJQKE=,tag:tWXf+mxPthX8Q+HIratdTw==,type:str]
+#ENC[AES256_GCM,data:zu3fPyTzLbXu0co+gj5Uxhc/u+jjv+OHzmiRCTVMHtI2RqJ8b2GCSok3TW4iQtb8LTbdu5YFWhetf0CYMF1yfsmdlMv6jJ4S5XLeSg==,iv:7RZudPBjJLNgPi4HK2q1gmNKZq1jESPBkPZDs8lIqA4=,tag:9EzhISa7cNh6exnUshpjlA==,type:comment]
+#ENC[AES256_GCM,data:3GYflLPt+DfcqaGIum7PaLzMvWVkKIuLtTB/mfoLKh2TwAuHKg==,iv:+T2qUVVWF23orzoUUSC1z7G5MnuMkf5qLDBX0wSMxHE=,tag:8C4mg4wNNP8oC+v7swzZ2A==,type:comment]
+#ENC[AES256_GCM,data:zu3fPyTzLbXu0co+gj5Uxhc/u+jjv+OHzmiRCTVMHtI2RqJ8b2GCSok3TW4iQtb8LTbdu5YFWhetf0CYMF1yfsmdlMv6jJ4S5XLeSg==,iv:7RZudPBjJLNgPi4HK2q1gmNKZq1jESPBkPZDs8lIqA4=,tag:9EzhISa7cNh6exnUshpjlA==,type:comment]
+/bb/test/app/sensitive/hets_submitter_id: ENC[AES256_GCM,data:cZbvfdrXoII=,iv:Jzo83PIDppg4oUXXa/wihJLi2RYSXKQLyUbFljgoC7U=,tag:VbZNvgGyTgFU7QSZHhrN5A==,type:str]
+/bb/test/app/sensitive/hets_npi: ENC[AES256_GCM,data:Zfulm5k1qFrxyw==,iv:Fn8Dlv6x61JBwqPOcLk4V6b+CJQl1PIzNqC3lz/4lSY=,tag:YPOYuy3j+B4phblhjdNO7w==,type:str]
+/bb/test/app/sensitive/hets_mime_url: ENC[AES256_GCM,data:UH1lui0EieAVYMplfgO/8O6FygeZTH/7PAhFvjUPiA==,iv:Rnu8wiHG+vI/tmm343HMOCidNHca17lRwEmQnK7RoEk=,tag:A0iwBOOLwlu27mL/nRufFA==,type:str]
 sops:
   kms:
     - arn: arn:aws:kms:us-east-1:${ACCOUNT_ID}:alias/bb-test-app-key-alias

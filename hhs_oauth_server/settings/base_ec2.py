@@ -838,6 +838,11 @@ CLEAR_LOWER_JWKS_URL = env(
 IDME_HIGHER_JWKS_URL = env('DJANGO_IDME_HIGHER_JWKS_URL', 'https://api.id.me/oidc/.well-known/jwks')
 IDME_LOWER_JWKS_URL = env('DJANGO_IDME_LOWER_JWKS_URL', 'https://api.idmelabs.com/oidc/.well-known/jwks')
 
+# HETS related env vars
+HETS_NPI = env('HETS_NPI', None)
+HETS_SUBMITTER_ID = env('HETS_SUBMITTER_ID', None)
+HETS_MIME_URL = env('HETS_MIME_URL', None)
+
 # Message returned to bene for API exceptions related to medicare login/SLS
 MEDICARE_ERROR_MSG = 'An error occurred connecting to medicare.gov account'
 

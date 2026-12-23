@@ -293,6 +293,13 @@ configure_slsx () {
         add_mask_if_codebuild "$DJANGO_USER_ID_ITERATIONS"
         export DJANGO_PASSWORD_HASH_ITERATIONS=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/django_password_hash_iterations --query 'SecretString' --output text)
         add_mask_if_codebuild "$DJANGO_PASSWORD_HASH_ITERATIONS"
+        # TODO: When we have the sandbox info for HETS, we'll likely need to separate these out into their own conditional block
+        export HETS_NPI=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_npi --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_NPI"
+        export HETS_SUBMITTER_ID=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_submitter_id --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_SUBMITTER_ID"
+        export HETS_MIME_URL=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_mime_url --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_MIME_URL"
         export DJANGO_MEDICARE_SLSX_REDIRECT_URI="http://localhost:8000/mymedicare/sls-callback"
         # The client id is the same for both imp and test
         export DJANGO_SLSX_CLIENT_ID="bb2api"
