@@ -57,6 +57,7 @@ from apps.dot_ext.constants import (
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
@@ -385,6 +386,9 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
+            if payload.get('iat') is not None:
+                self._validate_time_comparison(payload, 'iat', 300)
+
         else:
             payload = jwt.decode(client_assertion, options={'verify_signature': False})
             signing_key = None
@@ -432,6 +436,47 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
             raise InvalidRequestError
         else:
             return keys_list[0]
+
+    def _validate_time_comparison(
+        self, payload_data: dict[str, Any], jwt_key: str, max_age_seconds: int
+    ) -> bool | InvalidRequestError:
+        """
+        Validates if iat or auth_time:
+         1. Are numbers
+         2. Does not occur in the future
+         3. Is within the required amount of time.
+
+        Args:
+            payload_data: The payload of the IAL JWT after being decoded
+            jwt_key: The key to get the jwt timestamp from (iat or auth_time for now)
+            max_age_seconds: The max time window/delta (in seconds) that the jwt_key is valid for
+
+        Raises:
+            InvalidRequestError: if any validation step fails, log and raise
+
+        Returns:
+            True if no InvalidRequestError's are raised
+        """
+        # Verify we get the correct type
+        try:
+            jwt_key_ts = float(payload_data.get(jwt_key))
+        except (TypeError, ValueError):
+            self._log_failure(error_message=f'{jwt_key} was not a numeric timestamp ({jwt_key})')
+            raise InvalidRequestError
+
+        current_ts = datetime.now(timezone.utc).timestamp()
+        # Verify iat or auth_time isn't in the future
+        if jwt_key_ts > current_ts:
+            self._log_failure(error_message=f'JWT {jwt_key} is in the future ({jwt_key})')
+            raise InvalidRequestError
+
+        # Verify iat or auth_time isn't too old
+        if current_ts - jwt_key_ts > max_age_seconds:
+            self._log_failure(
+                error_message=f'JWT {jwt_key} was older than {float(max_age_seconds / 60)} minutes ({jwt_key})'
+            )
+            raise InvalidRequestError
+        return True
 
 
 class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
@@ -592,47 +637,6 @@ class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
                 raise InvalidRequestError
 
         return payload
-
-    def _validate_time_comparison(
-        self, payload_data: dict[str, Any], jwt_key: str, max_age_seconds: int
-    ) -> bool | InvalidRequestError:
-        """
-        Validates if iat or auth_time:
-         1. Are numbers
-         2. Does not occur in the future
-         3. Is within the required amount of time.
-
-        Args:
-            payload_data: The payload of the IAL JWT after being decoded
-            jwt_key: The key to get the jwt timestamp from (iat or auth_time for now)
-            max_age_seconds: The max time window/delta (in seconds) that the jwt_key is valid for
-
-        Raises:
-            InvalidRequestError: if any validation step fails, log and raise
-
-        Returns:
-            True if no InvalidRequestError's are raised
-        """
-        # Verify we get the correct type
-        try:
-            jwt_key_ts = float(payload_data.get(jwt_key))
-        except (TypeError, ValueError):
-            self._log_failure(error_message=f'{jwt_key} was not a numeric timestamp ({jwt_key})')
-            raise InvalidRequestError
-
-        current_ts = datetime.now(timezone.utc).timestamp()
-        # Verify iat or auth_time isn't in the future
-        if jwt_key_ts > current_ts:
-            self._log_failure(error_message=f'JWT {jwt_key} is in the future ({jwt_key})')
-            raise InvalidRequestError
-
-        # Verify iat or auth_time isn't too old
-        if current_ts - jwt_key_ts > max_age_seconds:
-            self._log_failure(
-                error_message=f'JWT {jwt_key} was older than {float(max_age_seconds / 60)} minutes ({jwt_key})'
-            )
-            raise InvalidRequestError
-        return True
 
     def _parse_ial_into_parameter(self, payload: dict) -> dict:
         """Parses an IAL token into a Patient and Parameters resource
@@ -890,7 +894,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
 
     def _get_required_fields(self) -> list[str]:
         """Returns the list of required claim fields for the Smart Permission Ticket Validator."""
-        return CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS
+        return TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS
 
     def authenticate_and_validate_token(self, client_assertion: str) -> None:
         """
@@ -938,23 +942,6 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         digest = hashlib.sha256(canonical).digest()
         thumbprint = base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
         return thumbprint
-
-    def _validate_smart_scopes(self, requested_scopes: list[str], raw_smart_scopes: str | list[str]) -> None:
-        """Validates the smart scopes against the allowed scopes for the application.
-
-        Args:
-            requested_scopes (list[str]): The list of scopes requested by the client.
-            raw_smart_scopes (str | list[str]): The raw smart scopes from the ticket,
-            either as a space-separated string or a list of scopes.
-
-        Raises:
-            InvalidRequestError: If any requested scope is not allowed by the smart scopes.
-        """
-        ticket_scopes = set(raw_smart_scopes.split()) if isinstance(raw_smart_scopes, str) else set(raw_smart_scopes)
-        for scope in requested_scopes:
-            if scope not in ticket_scopes:
-                self._log_failure(error_message=f'Smart scope not allowed: {scope}')
-                raise InvalidRequestError
 
     def _decode_and_validate_subject_token(self, subject_token: str, jwks_uri: str) -> dict:
         """
@@ -1015,6 +1002,8 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
+            self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
+
             if payload.get('aud') == audience_token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE:
                 self._log_failure(error_message='JWT aud_type is not resource_server for token endpoint audience')
                 raise InvalidRequestError
@@ -1038,7 +1027,12 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 raise InvalidRequestError
 
             raw_smart_scopes = payload.get('smart_scopes', [])
-            self._validate_smart_scopes(requested_scopes=self.scopes, raw_smart_scopes=raw_smart_scopes)
+            ticket_scopes = (
+                set(raw_smart_scopes.split()) if isinstance(raw_smart_scopes, str) else set(raw_smart_scopes)
+            )
+            if not self.scopes.issubset(ticket_scopes):
+                self._log_failure(error_message='Requested scopes exceed ticket smart_scopes')
+                raise InvalidRequestError
 
         else:
             payload = jwt.decode(subject_token, options={'verify_signature': False})

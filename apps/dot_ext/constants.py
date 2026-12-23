@@ -21,6 +21,8 @@ PRINTABLE_SPECIAL_ASCII = '!"#$%&\'()*+,-/:;=?@[\\]^_`{|}~'
 
 # Required claim fields for JWT-based flows (common to all)
 CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp']
+# Required claim fields for token exchange
+TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + ['iat']
 # Client Credentials Flow also requires the 'extensions' claim (smart extension)
 CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + ['extensions']
 # Required params for JWT-based flows (common to all)
