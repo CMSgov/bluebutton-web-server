@@ -300,6 +300,12 @@ configure_slsx () {
         add_mask_if_codebuild "$HETS_SUBMITTER_ID"
         export HETS_MIME_URL=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_mime_url --query 'SecretString' --output text)
         add_mask_if_codebuild "$HETS_MIME_URL"
+
+        export HETS_CERT_B64_ENCODED=$(aws secretsmanager get-secret-value --secret-id /bb2/test/hets/hets_cert_pem_b64 --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_CERT_B64_ENCODED"
+        export HETS_KEY_B64_ENCODED=$(aws secretsmanager get-secret-value --secret-id /bb2/test/hets/hets_key_b64 --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_KEY_B64_ENCODED"
+
         export DJANGO_MEDICARE_SLSX_REDIRECT_URI="http://localhost:8000/mymedicare/sls-callback"
         # The client id is the same for both imp and test
         export DJANGO_SLSX_CLIENT_ID="bb2api"

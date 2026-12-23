@@ -623,6 +623,8 @@ USER_ID_SALT = env('DJANGO_USER_ID_SALT', default='6E6F747468657265616C706570706
 HETS_NPI = env('HETS_NPI', default=None)
 HETS_SUBMITTER_ID = env('HETS_SUBMITTER_ID', default=None)
 HETS_MIME_URL = env('HETS_MIME_URL', default=None)
+HETS_CERT_B64_ENCODED = env('HETS_CERT_B64_ENCODED', default=None)
+HETS_KEY_B64_ENCODED = env('HETS_KEY_B64_ENCODED', default=None)
 
 
 # Check type for cases where this is an INT in local development
