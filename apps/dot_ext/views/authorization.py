@@ -950,12 +950,21 @@ class TokenView(DotTokenView):
                     call_allowed_result = smart_perm_ticket_token_req_validator.check_if_call_is_allowed(version)
                     if call_allowed_result:
                         return call_allowed_result
+
+                    # since we're not getting the user info from SLS, don't return openid scope in this flow
+                    scopes = request.POST.get('scope', '').split()
+                    if OPENID_SCOPE in scopes:
+                        request.POST._mutable = True
+                        request.POST['scope'] = ' '.join(s for s in scopes if s != OPENID_SCOPE)
+                        request.POST._mutable = False
+
                     try:
                         smart_perm_ticket_jwt_validator = SmartPermissionTicketJWTValidator(
                             request=request,
                             app=app,
                             grant_type=grant_type,
                             subject_token=request.POST.get('subject_token', ''),
+                            scope=request.POST.get('scope', ''),
                         )
                         smart_perm_ticket_jwt_validator.authenticate_and_validate_token(
                             request.POST.get('client_assertion', '')

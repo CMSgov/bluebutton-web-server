@@ -39,7 +39,6 @@ SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + [
     'presenter_binding',
     'smart_scopes',
 ]
-ALIGNED_NETWORKS_AUDIENCE = 'https://hte.cms.gov/aligned-networks'
 # Required params for calculating jkw thumbprint
 ENCRYPTION_TYPES = {
     'EC': ['crv', 'kty', 'x', 'y'],
@@ -48,7 +47,6 @@ ENCRYPTION_TYPES = {
     'OKP': ['crv', 'kty', 'x'],
 }
 JWT_TICKET_TYPE = 'https://smarthealthit.org/permission-ticket-type/patient-self-access-v1'
-TRUST_FRAMEWORK_AUD_TYPE = 'trust_framework'
 RESOURCE_SERVER_AUD_TYPE = 'resource_server'
 
 # List of value keys that are being tracked via request.session

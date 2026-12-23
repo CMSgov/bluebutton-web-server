@@ -34,7 +34,6 @@ from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 
 from apps.constants import ACCEPTED_JWT_ALGORITHMS
 from apps.dot_ext.constants import (
-    ALIGNED_NETWORKS_AUDIENCE,
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_SUPPORTED_TYPES,
@@ -59,7 +58,6 @@ from apps.dot_ext.constants import (
     SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
-    TRUST_FRAMEWORK_AUD_TYPE,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
 )
@@ -389,6 +387,7 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
 
         else:
             payload = jwt.decode(client_assertion, options={'verify_signature': False})
+            signing_key = None
 
         return payload, signing_key
 
@@ -879,9 +878,11 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         app,
         grant_type: str,
         subject_token: str,
+        scope: str,
     ):
         super().__init__(request=request, app=app, grant_type=grant_type)
         self.subject_token = subject_token
+        self.scopes = scope.split() if scope else []
 
     def _get_waffle_switch(self) -> str:
         """Returns the waffle switch name for the Asymmetric Auth Validator."""
@@ -911,7 +912,18 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         return payload, signing_key
 
     def _calculate_thumbprint(self, jwk: dict) -> str:
-        """Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary."""
+        """
+        Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary.
+
+        Args:
+            jwk (dict): The JSON Web Key dictionary to calculate the thumbprint for.
+
+        Returns:
+            str: The calculated JWK thumbprint as a base64url-encoded string.
+
+        Raises:
+            ValueError: If the key type is not supported.
+        """
         kty = jwk.get('kty')
         if kty not in ENCRYPTION_TYPES:
             raise ValueError(f'Unsupported key type: {kty}')
@@ -926,6 +938,23 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         digest = hashlib.sha256(canonical).digest()
         thumbprint = base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
         return thumbprint
+
+    def _validate_smart_scopes(self, requested_scopes: list[str], raw_smart_scopes: str | list[str]) -> None:
+        """Validates the smart scopes against the allowed scopes for the application.
+
+        Args:
+            requested_scopes (list[str]): The list of scopes requested by the client.
+            raw_smart_scopes (str | list[str]): The raw smart scopes from the ticket,
+            either as a space-separated string or a list of scopes.
+
+        Raises:
+            InvalidRequestError: If any requested scope is not allowed by the smart scopes.
+        """
+        ticket_scopes = set(raw_smart_scopes.split()) if isinstance(raw_smart_scopes, str) else set(raw_smart_scopes)
+        for scope in requested_scopes:
+            if scope not in ticket_scopes:
+                self._log_failure(error_message=f'Smart scope not allowed: {scope}')
+                raise InvalidRequestError
 
     def _decode_and_validate_subject_token(self, subject_token: str, jwks_uri: str) -> dict:
         """
@@ -950,13 +979,18 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             try:
                 # pyjwt (decode_complete) handles:
                 # header - alg in allowed alg list, kid present
-                # payload - iss and sub being the client id, aud being token endpoint, exp and jti present
+                # payload - iss and sub being the client id,
+                # aud being token endpoint,
+                # exp and jti present
                 data = jwt.decode_complete(
                     subject_token,
                     signing_key,
                     issuer=self.app.client_id,
                     subject=self.app.client_id,
-                    audience=[audience_token_endpoint, ALIGNED_NETWORKS_AUDIENCE],
+                    # Eventually may include aligned networks audience
+                    # Currently only supporting token endpoint as audience since
+                    # only the app itself is the ticket issuer at the moment
+                    audience=audience_token_endpoint,
                     leeway=timedelta(minutes=1),
                     options={
                         'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
@@ -981,16 +1015,12 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
-            if payload.get('aud') == ALIGNED_NETWORKS_AUDIENCE and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE:
-                self._log_failure(error_message='JWT aud_type is not trust_framework for aligned networks audience')
-                raise InvalidRequestError
-
             if payload.get('aud') == audience_token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE:
                 self._log_failure(error_message='JWT aud_type is not resource_server for token endpoint audience')
                 raise InvalidRequestError
 
             if payload.get('ticket_type') != JWT_TICKET_TYPE:
-                self._log_failure(error_message=f'JWT ticket_type is not {JWT_TICKET_TYPE}')
+                self._log_failure(error_message='JWT ticket_type is not correct')
                 raise InvalidRequestError
 
             if not payload.get('subject').get('patient'):
@@ -1006,6 +1036,9 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             if payload.get('presenter_binding').get('jkt') != self.thumbprint:
                 self._log_failure(error_message='JWT presenter_binding jkt does not match client assertion thumbprint')
                 raise InvalidRequestError
+
+            raw_smart_scopes = payload.get('smart_scopes', [])
+            self._validate_smart_scopes(requested_scopes=self.scopes, raw_smart_scopes=raw_smart_scopes)
 
         else:
             payload = jwt.decode(subject_token, options={'verify_signature': False})
