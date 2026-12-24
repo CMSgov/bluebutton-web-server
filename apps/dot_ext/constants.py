@@ -44,6 +44,7 @@ ENCRYPTION_TYPES = {
 }
 JWT_TICKET_TYPE = 'https://smarthealthit.org/permission-ticket-type/patient-self-access-v1'
 RESOURCE_SERVER_AUD_TYPE = 'resource_server'
+SMART_AUD_TYPES = ['resource_server', 'trust_framework']
 
 # List of value keys that are being tracked via request.session
 SESSION_AUTH_FLOW_TRACE_KEYS = [

@@ -53,7 +53,7 @@ from apps.dot_ext.constants import (
     JWT_TICKET_TYPE,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
-    RESOURCE_SERVER_AUD_TYPE,
+    SMART_AUD_TYPES,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
@@ -910,12 +910,12 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             InvalidRequestError: if the token is not valid
         """
         payload, signing_key = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
-        self.thumbprint = self._calculate_thumbprint(signing_key)
+        self.thumbprint = self._calculate_thumbprint(self.subject_token, self.app.jwks_uri)
         self._decode_and_validate_subject_token(self.subject_token, self.app.jwks_uri)
         # NOTE: More validation will be added here in future stories
         return None
 
-    def _calculate_thumbprint(self, jwk: dict) -> str:
+    def _calculate_thumbprint(self, signing_key) -> str:
         """
         Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary.
 
@@ -928,13 +928,14 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         Raises:
             ValueError: If the key type is not supported.
         """
-        kty = jwk.get('kty')
+        jwk_dict = signing_key._jwk_data
+        kty = jwk_dict['kty']
         if kty not in ENCRYPTION_TYPES:
             raise ValueError(f'Unsupported key type: {kty}')
 
         required = ENCRYPTION_TYPES[kty]
         canonical = json.dumps(
-            {k: jwk[k] for k in sorted(required)},
+            {k: jwk_dict[k] for k in sorted(required)},
             separators=(',', ':'),
             ensure_ascii=False,
         ).encode('utf-8')
@@ -961,8 +962,6 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         if waffle.switch_is_active(waffle_switch):
             # Get the signing key from the JWKS URI
             signing_key = self._get_signing_key(subject_token, jwks_uri)
-            host = _start_url_with_http_or_https(settings.HOSTNAME_URL)
-            audience_token_endpoint = host + reverse('oauth2_provider_v3:token-v3')
             try:
                 # pyjwt (decode_complete) handles:
                 # header - alg in allowed alg list, kid present
@@ -974,10 +973,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                     signing_key,
                     issuer=self.app.client_id,
                     subject=self.app.client_id,
-                    # Eventually may include aligned networks audience
-                    # Currently only supporting token endpoint as audience since
-                    # only the app itself is the ticket issuer at the moment
-                    audience=audience_token_endpoint,
+                    audience='https://hte.cms.gov/aligned-networks',
                     leeway=timedelta(minutes=1),
                     options={
                         'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
@@ -994,18 +990,17 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 self._log_failure(error_message='Malformed JWT')
                 raise InvalidRequestError
 
-            if not cache.add(f'{payload.get("iss")}-{payload.get("jti")}', 'sentinel', 300):
-                self._log_failure(error_message='jti/iss combo replay')
-                raise InvalidRequestError
-
             if payload.get('exp') - datetime.now(timezone.utc).timestamp() > 300:
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
             self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
 
-            if payload.get('aud') == audience_token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE:
-                self._log_failure(error_message='JWT aud_type is not resource_server for token endpoint audience')
+            if (
+                payload.get('aud') == 'https://hte.cms.gov/aligned-networks'
+                and payload.get('aud_type') not in SMART_AUD_TYPES
+            ):
+                self._log_failure(error_message='JWT aud_type is not accepted by SMART Permission Tickets')
                 raise InvalidRequestError
 
             if payload.get('ticket_type') != JWT_TICKET_TYPE:
@@ -1023,6 +1018,8 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 raise InvalidRequestError
 
             if payload.get('presenter_binding').get('jkt') != self.thumbprint:
+                print(payload.get('presenter_binding'))
+                print(self.thumbprint)
                 self._log_failure(error_message='JWT presenter_binding jkt does not match client assertion thumbprint')
                 raise InvalidRequestError
 

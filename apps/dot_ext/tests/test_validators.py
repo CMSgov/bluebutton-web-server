@@ -628,6 +628,74 @@ def test_decode_and_validate_client_assertion_signature_against_registered_key(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    'validator_class, signing_with_registered_key, should_raise',
+    [
+        (SmartPermissionTicketJWTValidator, True, False),
+        (SmartPermissionTicketJWTValidator, False, True),
+    ],
+)
+@override_switch('smart_permission_ticket_validation', active=True)
+def test_decode_and_validate_subject_token(validator_class, signing_with_registered_key, should_raise):
+
+    # Real signature check: a JWT signed with a key not in the app's JWKS is rejected."""
+    registered_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    kid = 'registered-kid'
+    registered_public_jwk = RSAAlgorithm.to_jwk(registered_key.public_key(), as_dict=True)
+    registered_public_jwk.update({'kid': kid, 'alg': 'RS256', 'use': 'sig'})
+
+    other_jwk = RSAAlgorithm.to_jwk(other_key.public_key(), as_dict=True)
+    other_jwk.update({'kid': kid, 'alg': 'RS256', 'use': 'sig'})
+
+    validator = make_validator(validator_class)
+    validator.app.client_id = TEST_APP_CLIENT_ID
+    validator.scopes = {'patient/ExplanationOfBenefit.rs'}
+    with patch.object(validator_class, '_get_signing_key', return_value=jwt.PyJWK.from_dict(registered_public_jwk)):
+        validator.thumbprint = validator._calculate_thumbprint(validator._get_signing_key())
+    payload = {
+        'iss': TEST_APP_CLIENT_ID,
+        'sub': TEST_APP_CLIENT_ID,
+        'aud': 'https://hte.cms.gov/aligned-networks',
+        'aud_type': 'trust_framework',
+        'jti': f'signature-test-{signing_with_registered_key}-{validator_class.__name__}',
+        'exp': datetime.datetime.now(timezone.utc).timestamp() + 60,
+        'iat': datetime.datetime.now(timezone.utc).timestamp(),
+        'ticket_type': 'https://smarthealthit.org/permission-ticket-type/patient-self-access-v1',
+        'subject': {
+            'patient': {
+                'resourceType': 'Patient',
+                'name': [{'family': 'Smith', 'given': ['Jane']}],
+                'birthDate': '1985-04-12',
+                'gender': 'female',
+                'identifier': [{'system': 'http://hl7.org/fhir/sid/us-mbi', 'value': '1EG4-TE5-MK73'}],
+            }
+        },
+        'subject_identity_evidence': [
+            {'source': 'embedded', 'token_type': 'id_token', 'jwt': 'eyJhbGciOiJSUzI1NiIsImtpZCI6ImNzcC1rZXktMSJd...'}
+        ],
+        'presenter_binding': {'method': 'jkt', 'jkt': validator.thumbprint},
+        'smart_scopes': ['patient/ExplanationOfBenefit.rs'],
+        'continuation': {'refresh_until': datetime.datetime.now(timezone.utc).timestamp() + 120},
+        'revocation': {'url': 'https://issuer.example.org/.well-known/status/patient-access', 'index': 4722},
+    }
+    token = jwt.encode(
+        payload,
+        registered_key if signing_with_registered_key else other_key,
+        algorithm='RS256',
+        headers={'kid': kid, 'typ': 'JWT'},
+    )
+
+    with patch.object(validator_class, '_get_signing_key', return_value=jwt.PyJWK.from_dict(registered_public_jwk)):
+        if should_raise:
+            with pytest.raises(InvalidRequestError):
+                validator._decode_and_validate_subject_token(token, 'jwks_uri')
+        else:
+            payload = validator._decode_and_validate_subject_token(token, 'jwks_uri')
+            assert payload['presenter_binding']['jkt'] == validator.thumbprint
+
+
+@pytest.mark.django_db
 @override_switch('client_credentials_validation', active=True)
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._validate_url_for_id_token_and_environment')
 @patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
