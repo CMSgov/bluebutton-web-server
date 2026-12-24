@@ -1,8 +1,10 @@
+import hashlib
 from io import BytesIO
 from unittest.mock import patch
 
 import pytest
 from django.conf import settings
+from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.core.management import call_command
 from PIL import Image
@@ -1386,3 +1388,44 @@ def test_client_secret_action_choices(
     form.save()
 
     assert app_instance.client_secret_plain == expected_secret
+
+
+@pytest.mark.django_db
+def test_create_application_form_commit_false_stores_unique_logo_uri_per_app():
+    """Mirrors the Django admin add flow: save(commit=False), obj.save(), then save_m2m()."""
+    call_command('create_blue_button_scopes')
+    default_scopes = ProtectedCapability.objects.filter(default=True)
+    storage = InMemoryStorage()
+
+    def make_logo(color):
+        file = BytesIO()
+        Image.new('RGB', size=(50, 50), color=color).save(file, 'png')
+        file.seek(0)
+        return InMemoryUploadedFile(file, None, 'logo.png', 'image/png', len(file.getvalue()), None)
+
+    apps = []
+    with patch('apps.dot_ext.models.default_storage', storage):
+        for name, color in [('logo_app_one', 'red'), ('logo_app_two', 'blue')]:
+            data = {
+                'data_access_type': 'THIRTEEN_MONTH',
+                'client_secret_action': GENERATE_CLIENT_SECRET,
+                'name': name,
+                'user_mode': 'new',
+                'organization_name': 'org',
+                'require_demographic_scopes': True,
+                'scope': default_scopes,
+                'allowed_auth_type': 'AUTH_CODE',
+            }
+            form = CreateApplicationForm(data, {'logo_image': make_logo(color)})
+            assert form.is_valid(), form.errors
+            app = form.save(commit=False)
+            app.save()
+            form.save_m2m()
+            app.refresh_from_db()
+            apps.append(app)
+
+    first, second = apps
+    assert first.logo_uri and second.logo_uri
+    assert first.logo_uri != second.logo_uri
+    for app in apps:
+        assert hashlib.sha256(str(app.pk).encode('utf-8')).hexdigest() in app.logo_uri

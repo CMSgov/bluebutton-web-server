@@ -386,11 +386,25 @@ class CreateApplicationForm(CustomRegisterApplicationForm):
         # because we don't want the scopes override or agree logging parts of CustomRegisterApplicationForm's
         # save method to run here
         app = super(CustomRegisterApplicationForm, self).save(*args, **kwargs)
+        if app.pk is None:
+            # With commit=False (as the Django admin does), the app has no pk yet, so the logo path
+            # would not be unique per app. Defer storing the logo until save_m2m, after the app is saved.
+            original_save_m2m = self.save_m2m
+
+            def save_m2m():
+                original_save_m2m()
+                self._store_logo_image(app)
+
+            self.save_m2m = save_m2m
+        else:
+            self._store_logo_image(app)
+        return app
+
+    def _store_logo_image(self, app):
         uri = app.store_media_file(self.cleaned_data.pop('logo_image', None))
         if uri:
             app.logo_uri = uri
             app.save()
-        return app
 
 
 class EditApplicationForm(CreateApplicationForm):
