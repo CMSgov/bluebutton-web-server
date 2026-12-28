@@ -34,6 +34,7 @@ from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 
 from apps.constants import ACCEPTED_JWT_ALGORITHMS
 from apps.dot_ext.constants import (
+    ALIGNED_NETWORK_AUD,
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_SUPPORTED_TYPES,
@@ -53,12 +54,13 @@ from apps.dot_ext.constants import (
     JWT_TICKET_TYPE,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
-    SMART_AUD_TYPES,
+    RESOURCE_SERVER_AUD_TYPE,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
+    TRUST_FRAMEWORK_AUD_TYPE,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
 )
@@ -962,6 +964,8 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         if waffle.switch_is_active(waffle_switch):
             # Get the signing key from the JWKS URI
             signing_key = self._get_signing_key(subject_token, jwks_uri)
+            host = _start_url_with_http_or_https(settings.HOSTNAME_URL)
+            token_endpoint = host + reverse('oauth2_provider_v3:token-v3')
             try:
                 # pyjwt (decode_complete) handles:
                 # header - alg in allowed alg list, kid present
@@ -973,7 +977,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                     signing_key,
                     issuer=self.app.client_id,
                     subject=self.app.client_id,
-                    audience='https://hte.cms.gov/aligned-networks',
+                    audience=[ALIGNED_NETWORK_AUD, token_endpoint],
                     leeway=timedelta(minutes=1),
                     options={
                         'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
@@ -996,9 +1000,8 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
 
             self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
 
-            if (
-                payload.get('aud') == 'https://hte.cms.gov/aligned-networks'
-                and payload.get('aud_type') not in SMART_AUD_TYPES
+            if (payload.get('aud') == ALIGNED_NETWORK_AUD and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE) or (
+                payload.get('aud') == token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE
             ):
                 self._log_failure(error_message='JWT aud_type is not accepted by SMART Permission Tickets')
                 raise InvalidRequestError
