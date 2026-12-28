@@ -34,7 +34,7 @@ from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 
 from apps.constants import ACCEPTED_JWT_ALGORITHMS
 from apps.dot_ext.constants import (
-    ALIGNED_NETWORK_AUD,
+    ALIGNED_NETWORKS_AUD,
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_SUPPORTED_TYPES,
@@ -51,11 +51,12 @@ from apps.dot_ext.constants import (
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
     JWT_REQUIRED_PARAMS,
-    JWT_TICKET_TYPE,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
     RESOURCE_SERVER_AUD_TYPE,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
+    SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
+    SUBJECT_TOKEN_TICKET_TYPE,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
@@ -887,7 +888,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
     ):
         super().__init__(request=request, app=app, grant_type=grant_type)
         self.subject_token = subject_token
-        self.scopes = scope.split() if scope else []
+        self.scopes = set(scope.split()) if scope else []
 
     def _get_waffle_switch(self) -> str:
         """Returns the waffle switch name for the Asymmetric Auth Validator."""
@@ -911,7 +912,8 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             InvalidRequestError: if the token is not valid
         """
         payload, signing_key = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
-        self.thumbprint = self._calculate_thumbprint(self.subject_token, self.app.jwks_uri)
+        self.thumbprint = self._calculate_thumbprint(signing_key)
+        # NOTE: Need to return the subject token payload when doing subject identity evidence story
         self._decode_and_validate_subject_token(self.subject_token, self.app.jwks_uri)
         # NOTE: More validation will be added here in future stories
         return None
@@ -976,15 +978,15 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                     signing_key,
                     issuer=self.app.client_id,
                     subject=self.app.client_id,
-                    audience=[ALIGNED_NETWORK_AUD, token_endpoint],
+                    audience=[ALIGNED_NETWORKS_AUD, token_endpoint],
                     leeway=timedelta(minutes=1),
                     options={
-                        'require': TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
+                        'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
                     },
                     algorithms=ACCEPTED_JWT_ALGORITHMS,
                 )
             except jwt.PyJWTError as e:
-                self._log_failure(error_message=f'"subject_token JWT decode failed: {e}')
+                self._log_failure(error_message=f'subject_token JWT decode failed: {e}')
                 raise InvalidRequestError
 
             payload, header = data.get('payload'), data.get('header')
@@ -1000,13 +1002,13 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
 
             aud = payload.get('aud')
-            if (aud == ALIGNED_NETWORK_AUD and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE) or (
+            if (aud == ALIGNED_NETWORKS_AUD and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE) or (
                 aud == token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE
             ):
                 self._log_failure(error_message='JWT aud_type is not accepted by SMART Permission Tickets')
                 raise InvalidRequestError
 
-            if payload.get('ticket_type') != JWT_TICKET_TYPE:
+            if payload.get('ticket_type') != SUBJECT_TOKEN_TICKET_TYPE:
                 self._log_failure(error_message='JWT ticket_type is not correct')
                 raise InvalidRequestError
 
@@ -1021,8 +1023,6 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                 raise InvalidRequestError
 
             if payload.get('presenter_binding').get('jkt') != self.thumbprint:
-                print(payload.get('presenter_binding'))
-                print(self.thumbprint)
                 self._log_failure(error_message='JWT presenter_binding jkt does not match client assertion thumbprint')
                 raise InvalidRequestError
 
