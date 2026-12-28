@@ -122,3 +122,57 @@ resource "aws_ecr_lifecycle_policy" "api" {
     ]
   })
 }
+
+# Falcon sensor image, copied in by ops/mirror-falcon-image.sh. Sandbox shares prod's, like the api repo.
+# IMMUTABLE so nobody can re-point a tag under a running service.
+resource "aws_ecr_repository" "crowdstrike_falcon" {
+  count                = local.create_resources ? 1 : 0
+  name                 = "bb-${local.bucket_env}-crowdstrike-falcon"
+  image_tag_mutability = "IMMUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+
+  encryption_configuration {
+    encryption_type = "KMS"
+    kms_key         = aws_kms_key.ecr[0].arn
+  }
+
+  tags = {
+    Name    = "bb-${local.bucket_env}-crowdstrike-falcon"
+    service = "crowdstrike-falcon"
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "crowdstrike_falcon" {
+  count      = local.create_resources ? 1 : 0
+  repository = aws_ecr_repository.crowdstrike_falcon[0].name
+
+  # sensor versions get pushed a few times a year; keep enough to roll back
+  policy = jsonencode({
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Keep last 5 sensor versions"
+        selection = {
+          tagStatus      = "tagged"
+          tagPatternList = ["*"]
+          countType      = "imageCountMoreThan"
+          countNumber    = 5
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 2
+        selection = {
+          tagStatus   = "untagged"
+          countType   = "sinceImagePushed"
+          countUnit   = "days"
+          countNumber = 7
+        }
+        action = { type = "expire" }
+      }
+    ]
+  })
+}

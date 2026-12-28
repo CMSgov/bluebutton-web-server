@@ -1,44 +1,72 @@
 # terraform/services/20-microservices/ecs.tf
 # Note: ECS Cluster is managed by 10-cluster service and referenced via data source
 
+locals {
+  # app container per service, pulled out so the Falcon module can patch it
+  app_containers = {
+    for k, v in nonsensitive(local.service_config) : k => {
+      name      = "${local.app_prefix}-${local.workspace}-${k}"
+      image     = "${local.ecr_repository_url}:${local.resolved_image_tag}"
+      essential = true
+
+      readonlyRootFilesystem = true
+
+      portMappings = [{
+        containerPort = v.port
+        protocol      = "tcp"
+      }]
+
+      linuxParameters = {
+        initProcessEnabled = true
+        tmpfs = [{
+          containerPath = "/tmp"
+          size          = 256
+          mountOptions  = ["rw", "noexec", "nosuid"]
+        }]
+      }
+
+      environment = local.all_environment
+      secrets     = local.all_secrets
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.ecs[k].name
+          "awslogs-region"        = data.aws_region.current.region
+          "awslogs-stream-prefix" = "ecs"
+        }
+      }
+    }
+  }
+}
+
+# Falcon sensor on the app container (CLDSPT-117173). Only on for workspaces in
+# var.crowdstrike_falcon_envs, otherwise the app container is left alone.
+module "falcon" {
+  source   = "../../modules/crowdstrike_falcon"
+  for_each = nonsensitive(local.service_config)
+
+  enabled          = local.falcon_enabled
+  app_container    = local.app_containers[each.key]
+  cpu_architecture = "ARM64"
+
+  # bb-api image has no ENTRYPOINT, just this CMD
+  command = ["/home/boton/bb/ops/containers/bb-api/scripts/internal/entrypoint.bash"]
+
+  image                         = local.falcon_image
+  cid_secret_arn                = local.falcon_cid_arn
+  provisioning_token_secret_arn = local.falcon_token_arn
+  sensor_tags                   = [local.app_prefix, local.workspace, data.aws_ecs_cluster.main.cluster_name, each.key]
+  private_volume_suffix         = each.key
+}
+
 # ECS Task Definition
 resource "aws_ecs_task_definition" "ecs_task" {
   for_each = nonsensitive(local.service_config)
   family   = "${local.app_prefix}-${local.workspace}-${each.key}-family"
 
   # Using jsonencode instead of templatefile for better maintainability
-  container_definitions = jsonencode([{
-    name      = "${local.app_prefix}-${local.workspace}-${each.key}"
-    image     = "${local.ecr_repository_url}:${local.resolved_image_tag}"
-    essential = true
-
-    readonlyRootFilesystem = true
-
-    portMappings = [{
-      containerPort = each.value.port
-      protocol      = "tcp"
-    }]
-
-    linuxParameters = {
-      initProcessEnabled = true
-      tmpfs = [{
-        containerPath = "/tmp"
-        size          = 256
-        mountOptions  = ["rw", "noexec", "nosuid"]
-      }]
-    }
-
-    environment = local.all_environment
-    secrets     = local.all_secrets
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        "awslogs-group"         = aws_cloudwatch_log_group.ecs[each.key].name
-        "awslogs-region"        = data.aws_region.current.region
-        "awslogs-stream-prefix" = "ecs"
-      }
-    }
-    }, {
+  # falcon init (if on) + app + datadog
+  container_definitions = jsonencode(concat(module.falcon[each.key].containers, [{
     name      = "datadog-agent"
     image     = "public.ecr.aws/datadog/agent:7.82.1-fips"
     essential = false
@@ -135,7 +163,7 @@ resource "aws_ecs_task_definition" "ecs_task" {
       interval    = 30
       startPeriod = 15
     }
-  }])
+  }]))
 
   task_role_arn            = aws_iam_role.task[each.key].arn
   execution_role_arn       = aws_iam_role.execution[each.key].arn
@@ -152,12 +180,12 @@ resource "aws_ecs_task_definition" "ecs_task" {
   tags = { Name = "${local.app_prefix}-${local.workspace}-${each.key}-task" }
 
   dynamic "volume" {
-    for_each = [
+    for_each = concat([
       "datadog-run",
       "datadog-tmp",
       "datadog-etc",
       "datadog-confd"
-    ]
+    ], module.falcon[each.key].volume_names)
     content {
       name = volume.value
     }
