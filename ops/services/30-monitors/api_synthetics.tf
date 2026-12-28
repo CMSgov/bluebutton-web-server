@@ -10,6 +10,8 @@ locals {
     "10000" : data.aws_ssm_parameter.datadog_bbuser10000_access_token.value,
   }
 
+  versions = ["2", "3"]
+
   fhir_endpoint_tests = [
     for product in setproduct(
       local.fhir_endpoints,
