@@ -55,7 +55,6 @@ from apps.dot_ext.constants import (
     PATIENT_ID_MATCH_META,
     SMART_AUD_TYPES,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
-    SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
@@ -976,7 +975,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
                     audience='https://hte.cms.gov/aligned-networks',
                     leeway=timedelta(minutes=1),
                     options={
-                        'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
+                        'require': TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
                     },
                     algorithms=ACCEPTED_JWT_ALGORITHMS,
                 )

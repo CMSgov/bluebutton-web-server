@@ -40,8 +40,8 @@ from apps.dot_ext.constants import (
     IDME_LOWER_ISS,
     JWT_REQUIRED_PARAMS,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
-    SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
     TOKEN_EXCHANGE_TYPE,
 )
 from apps.dot_ext.validators import (
@@ -227,7 +227,7 @@ class ValidateURLTests(TestCase):
     [
         (AsymmetricAuthJWTValidator, CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS),
         (CMSAlignedNetworksJWTValidator, CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS),
-        (SmartPermissionTicketJWTValidator, SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS),
+        (SmartPermissionTicketJWTValidator, TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS),
     ],
 )
 def test_get_required_fields(validator_class, expected_fields):
