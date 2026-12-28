@@ -64,6 +64,9 @@ resource "aws_ecs_task_definition" "ecs_task" {
   for_each = nonsensitive(local.service_config)
   family   = "${local.app_prefix}-${local.workspace}-${each.key}-family"
 
+  # keep old revisions ACTIVE so we can roll back with a plain update-service; clean up by hand
+  skip_destroy = true
+
   # Using jsonencode instead of templatefile for better maintainability
   # falcon init (if on) + app + datadog
   container_definitions = jsonencode(concat(module.falcon[each.key].containers, [{
