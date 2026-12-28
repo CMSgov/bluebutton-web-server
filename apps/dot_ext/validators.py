@@ -1000,8 +1000,9 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
 
             self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
 
-            if (payload.get('aud') == ALIGNED_NETWORK_AUD and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE) or (
-                payload.get('aud') == token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE
+            aud = payload.get('aud')
+            if (aud == ALIGNED_NETWORK_AUD and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE) or (
+                aud == token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE
             ):
                 self._log_failure(error_message='JWT aud_type is not accepted by SMART Permission Tickets')
                 raise InvalidRequestError
