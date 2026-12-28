@@ -41,6 +41,7 @@ from apps.dot_ext.constants import (
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_SUPPORTED_TYPES,
     CC_SYSTEM_CODING_SYSTEM,
+    CC_SYSTEM_MEDICARE_NUMBER,
     CC_SYSTEM_SOCIAL_SECURITY_NUMBER,
     CLEAR_HIGHER_ISS,
     CLEAR_LOWER_ISS,
@@ -52,22 +53,27 @@ from apps.dot_ext.constants import (
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
     JWT_REQUIRED_PARAMS,
+    MBI_REGEX,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
     SUBJECT_TOKEN_TYPE_VALUE,
     TICKET_CONTINUATION_INVALID_ERROR,
     TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR,
+    TICKET_PATIENT_MBI_MISSING_ERROR,
+    TICKET_REQUIRED_CLAIM_FIELDS,
     TICKET_REVOCATION_CHECK_FAILED_ERROR,
     TICKET_REVOCATION_MAX_BITSTRING_BYTES,
     TICKET_REVOCATION_MAX_RESPONSE_BYTES,
     TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS,
     TICKET_REVOKED_ERROR,
+    TICKET_SCOPE_NOT_PERMITTED_ERROR,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
 )
 from apps.dot_ext.parser import normalize_address
+from apps.dot_ext.scopes import CapabilitiesScopes
 from apps.dot_ext.utils import build_jwks_urls, log_jwt_auth, validate_latin_extended_string
 from apps.testclient.utils import _start_url_with_http_or_https
 from apps.versions import Versions
@@ -306,6 +312,8 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
     # Populated by _check_continuation; refresh_until of None with issue_refresh_token means indefinite
     issue_refresh_token: bool = False
     refresh_until: datetime | None = None
+    # Populated by _check_patient; used to find the beneficiary's crosswalk
+    patient_mbi: str | None = None
 
     def _get_supported_types(self) -> list[str]:
         """Returns the list of supported types for the Smart Permission Ticket Validator."""
@@ -318,7 +326,8 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
         return SMART_PERMISSION_TICKET_REQUIRED_PARAMS
 
     def validate_request_params(self):
-        """Runs the shared request param checks, then checks the ticket's continuation and revocation claims.
+        """Runs the shared request param checks, then verifies the ticket and checks its scope, patient,
+        continuation and revocation claims. The revocation status list is only fetched for a verified ticket.
 
         Returns:
             JsonResponse or None: the base class's 400 response if params are missing, else None
@@ -328,21 +337,81 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
             return result
 
         ticket = self._decode_ticket()
+        self._check_scopes(ticket)
+        self._check_patient(ticket)
         self._check_continuation(ticket)
         self._check_revocation(ticket)
         return None
 
     def _decode_ticket(self) -> dict:
-        """Decodes the ticket (subject_token) claims. Signature validation of the ticket happens separately.
+        """Decodes the ticket (subject_token). When the smart_permission_ticket_validation switch is active, the
+        signature is verified against the requesting application's jwks_uri, along with exp/iat and the presence
+        of the required claims. Otherwise the claims are read without verification, matching client assertions.
 
         Raises:
-            InvalidRequestError: if the ticket cannot be decoded
+            InvalidRequestError: if the ticket cannot be decoded or fails verification
         """
+        subject_token = self.request.POST.get('subject_token', '')
+        if not waffle.switch_is_active('smart_permission_ticket_validation'):
+            try:
+                return jwt.decode(subject_token, options={'verify_signature': False})
+            except jwt.PyJWTError as e:
+                self._log_failure(error_message=f'subject_token could not be decoded: {e}')
+                raise InvalidRequestError('subject_token is malformed')
+
+        if not self.app.jwks_uri:
+            self._log_failure(error_message='Cannot verify subject_token; application has no jwks_uri')
+            raise InvalidRequestError('subject_token could not be verified')
+
         try:
-            return jwt.decode(self.request.POST.get('subject_token', ''), options={'verify_signature': False})
-        except jwt.PyJWTError as e:
-            self._log_failure(error_message=f'subject_token could not be decoded: {e}')
-            raise InvalidRequestError('subject_token is malformed')
+            signing_key = SmartPermissionTicketJWTValidator(
+                request=self.request, app=self.app, grant_type=self.grant_type
+            )._get_signing_key(subject_token, self.app.jwks_uri)
+            return jwt.decode(
+                subject_token,
+                signing_key,
+                algorithms=CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS,
+                leeway=timedelta(minutes=1),
+                options={
+                    'require': TICKET_REQUIRED_CLAIM_FIELDS,
+                    # The ticket audience is the trust framework, not this server, so it is not compared here
+                    'verify_aud': False,
+                },
+            )
+        except InvalidRequestError:
+            raise
+        except (jwt.PyJWTError, AttributeError) as e:
+            self._log_failure(error_message=f'subject_token verification failed: {e}')
+            raise InvalidRequestError('subject_token could not be verified')
+
+    def _check_scopes(self, ticket: dict) -> None:
+        """Ensures every requested scope is permitted by the ticket's smart_scopes claim.
+
+        Raises:
+            InvalidRequestError: if smart_scopes is missing or malformed, or a requested scope exceeds it
+        """
+        smart_scopes = ticket.get('smart_scopes')
+        if not isinstance(smart_scopes, list) or not all(isinstance(s, str) for s in smart_scopes):
+            self._log_failure(error_message=f'Invalid smart_scopes claim in subject_token: {smart_scopes}')
+            raise InvalidRequestError(TICKET_SCOPE_NOT_PERMITTED_ERROR)
+
+        requested_scopes = self.request.POST.get('scope', '').split()
+        denied = [scope for scope in requested_scopes if not ticket_scope_permits(scope, smart_scopes)]
+        if denied:
+            self._log_failure(error_message=f'Requested scopes not permitted by ticket smart_scopes: {denied}')
+            raise InvalidRequestError(TICKET_SCOPE_NOT_PERMITTED_ERROR)
+
+    def _check_patient(self, ticket: dict) -> None:
+        """Extracts the beneficiary's MBI from subject.patient.identifier for the crosswalk lookup.
+
+        Raises:
+            InvalidRequestError: if no valid MBI identifier is present
+        """
+        mbi = extract_ticket_patient_mbi(ticket)
+        if mbi is None:
+            self._log_failure(error_message='subject_token subject.patient has no valid MBI identifier')
+            raise InvalidRequestError(TICKET_PATIENT_MBI_MISSING_ERROR)
+        self.patient_mbi = mbi
 
     def _check_continuation(self, ticket: dict) -> None:
         """Determines whether a refresh token may be issued, based on the ticket's continuation claim.
@@ -420,6 +489,45 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
 
         self.revocation_url, self.revocation_index = url, index
         return None
+
+
+def ticket_scope_permits(requested: str, smart_scopes: list[str]) -> bool:
+    """Whether a requested SMART v2 scope is permitted by a ticket's smart_scopes, which may use a
+    resource wildcard (e.g. patient/*.rs permits patient/ExplanationOfBenefit.rs and patient/Coverage.r)."""
+    if CapabilitiesScopes().is_smart_subscope(requested, smart_scopes):
+        return True
+    try:
+        req_resource, req_perms = requested.rsplit('.', 1)
+        req_context, _req_type = req_resource.split('/', 1)
+    except ValueError:
+        return False
+    for granted in smart_scopes:
+        try:
+            granted_resource, granted_perms = granted.rsplit('.', 1)
+            granted_context, granted_type = granted_resource.split('/', 1)
+        except ValueError:
+            continue
+        if granted_type == '*' and granted_context == req_context and set(req_perms) <= set(granted_perms):
+            return True
+    return False
+
+
+def extract_ticket_patient_mbi(ticket: dict) -> str | None:
+    """Returns the normalized (dash-free, upper-case) MBI from subject.patient.identifier, or None if absent/invalid."""
+    subject = ticket.get('subject')
+    patient = subject.get('patient') if isinstance(subject, dict) else None
+    identifiers = patient.get('identifier') if isinstance(patient, dict) else None
+    if not isinstance(identifiers, list):
+        return None
+    for identifier in identifiers:
+        if not isinstance(identifier, dict) or identifier.get('system') != CC_SYSTEM_MEDICARE_NUMBER:
+            continue
+        value = identifier.get('value')
+        if not isinstance(value, str):
+            return None
+        mbi = value.replace('-', '').strip().upper()
+        return mbi if MBI_REGEX.match(mbi) else None
+    return None
 
 
 def parse_refresh_until(refresh_until: Any) -> datetime | None:

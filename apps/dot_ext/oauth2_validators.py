@@ -7,7 +7,7 @@ from oauth2_provider.oauth2_validators import OAuth2Validator as DotOAuth2Valida
 from oauthlib.oauth2.rfc6749 import utils
 from oauthlib.oauth2.rfc6749.errors import InvalidGrantError
 
-from apps.constants import AUDIT_EVENT_SCOPE_SET, CLIENT_CREDENTIALS
+from apps.constants import AUDIT_EVENT_SCOPE_SET, CLIENT_CREDENTIALS, REFRESH_TOKEN, TOKEN_EXCHANGE
 from apps.dot_ext.scopes import CapabilitiesScopes
 from apps.pkce.oauth2_validators import PKCEValidatorMixin
 
@@ -36,7 +36,7 @@ class OAuth2Validator(DotOAuth2Validator):
         return auth_string
 
     def authenticate_client(self, request, *args, **kwargs):
-        supported_grant_types = [CLIENT_CREDENTIALS, 'authorization_code']
+        supported_grant_types = [CLIENT_CREDENTIALS, 'authorization_code', TOKEN_EXCHANGE]
         # Try to validate client based on issuer from the client assertion, otherwise use supermethod
         if getattr(request, 'grant_type', None) in supported_grant_types:
             if getattr(request, 'client_assertion_type', None) and getattr(request, 'client_assertion', None):
@@ -49,6 +49,16 @@ class OAuth2Validator(DotOAuth2Validator):
                     pass
 
         return super().authenticate_client(request, *args, **kwargs)
+
+    def validate_grant_type(self, client_id, grant_type, client, request, *args, **kwargs):
+        """Adds the token exchange grant, which django-oauth-toolkit's grant type mapping does not know about.
+        Refresh tokens issued from a SMART Permission Ticket are refreshable by token exchange applications.
+        """
+        if grant_type == TOKEN_EXCHANGE:
+            return request.client.allows_grant_type(TOKEN_EXCHANGE)
+        if grant_type == REFRESH_TOKEN and request.client.allows_grant_type(TOKEN_EXCHANGE):
+            return True
+        return super().validate_grant_type(client_id, grant_type, client, request, *args, **kwargs)
 
     def is_within_original_scope(
         self,

@@ -995,7 +995,6 @@ class TokenView(DotTokenView):
                         smart_perm_ticket_jwt_validator = SmartPermissionTicketJWTValidator(
                             request=request, app=app, grant_type=grant_type
                         )
-                        # NOTE: Will need to add validation for the subject token, include patient matching in future stories
                         smart_perm_ticket_jwt_validator.authenticate_and_validate_token(
                             request.POST.get('client_assertion', '')
                         )
@@ -1007,6 +1006,40 @@ class TokenView(DotTokenView):
                             },
                             status=HTTPStatus.BAD_REQUEST,
                         )
+
+                    # The ticket's patient must already have a crosswalk record, matched by MBI
+                    matching_crosswalks = list(
+                        Crosswalk.objects.filter(_user_mbi=smart_perm_ticket_token_req_validator.patient_mbi)[:2]
+                    )
+                    if len(matching_crosswalks) != 1:
+                        log_jwt_auth(
+                            request=request,
+                            app=app,
+                            auth_status='FAIL',
+                            status_code=HTTPStatus.UNAUTHORIZED,
+                            grant_type=grant_type,
+                            patient_match_found=False,
+                            patient=None,
+                            error_message=PATIENT_DATA_CANNOT_BE_FOUND,
+                        )
+                        return JsonResponse(
+                            {
+                                'status_code': HTTPStatus.UNAUTHORIZED,
+                                'message': PATIENT_DATA_CANNOT_BE_FOUND,
+                            },
+                            status=HTTPStatus.UNAUTHORIZED,
+                        )
+                    user = matching_crosswalks[0].user
+                    log_jwt_auth(
+                        request=request,
+                        app=app,
+                        auth_status='OK',
+                        status_code=HTTPStatus.OK,
+                        grant_type=grant_type,
+                        patient_match_found=True,
+                        patient=matching_crosswalks[0].fhir_id(Versions.V3),
+                    )
+                    create_or_update_data_access_grant_client_credential_flow(user, app)
                 else:
                     return JsonResponse(
                         {
@@ -1046,8 +1079,12 @@ class TokenView(DotTokenView):
                     refresh_until=refresh_until,
                 )
 
-                if grant_type == TOKEN_EXCHANGE and issue_ticket_refresh_token:
-                    create_smart_ticket_refresh_token(body, token)
+                if grant_type == TOKEN_EXCHANGE:
+                    # Attach the ticket's beneficiary before any refresh token is derived from this token
+                    token.user_id = user.id
+                    token.save()
+                    if issue_ticket_refresh_token:
+                        create_smart_ticket_refresh_token(body, token)
 
                 if grant_type == CLIENT_CREDENTIALS:
                     refresh_token = get_refresh_token_model().objects.create(

@@ -1,11 +1,15 @@
 import base64
+import gzip
 import hashlib
+import json
 import os
 import secrets
 import time
 import urllib
 import uuid
+from datetime import datetime, timezone
 from http import HTTPStatus
+from unittest.mock import MagicMock, patch
 from urllib.parse import urlencode
 
 import jwt
@@ -13,6 +17,7 @@ import pytest
 import requests
 from cryptography.hazmat.primitives import serialization
 from django.contrib.auth.models import Group
+from oauth2_provider.models import get_access_token_model, get_refresh_token_model
 from selenium import webdriver
 from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.common.by import By
@@ -20,6 +25,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.wait import WebDriverWait
 from waffle.testutils import override_switch
 
+from apps.authorization.models import DataAccessGrant
 from apps.constants import (
     CLIENT_CREDENTIALS,
     COVERAGE_SCOPE,
@@ -36,9 +42,12 @@ from apps.dot_ext.constants import (
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_TYPE,
     FEATURE_DISABLED,
+    PATIENT_DATA_CANNOT_BE_FOUND,
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_TYPE,
 )
+from apps.dot_ext.models import AccessTokenExtension
+from apps.dot_ext.utils import tkn_checksum
 from apps.wellknown.views.jwks import _test_private_keys
 
 # The v3 token endpoint. This MUST be identical everywhere it appears: it is both
@@ -983,3 +992,184 @@ def test_smart_permission_ticket_integration_test_failures(
 
         assert access_token_response.status_code == expected['status_code']
         assert expected['error_description'] in access_token_response_json.values()
+
+
+def build_status_list_response(revoked_index: int | None = None) -> MagicMock:
+    """Mock response for a ticket issuer's bitstring status list (8192 entries)."""
+    bits = bytearray(1024)
+    if revoked_index is not None:
+        bits[revoked_index // 8] |= 1 << (7 - revoked_index % 8)
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.raw.read.return_value = json.dumps(
+        {'kid': 'issuer-key', 'bits': base64.urlsafe_b64encode(gzip.compress(bytes(bits))).decode()}
+    ).encode()
+    return response
+
+
+@pytest.mark.parametrize(
+    'continuation, expect_refresh_token',
+    [
+        ({'refresh_until': 4102444800}, True),  # 2100-01-01
+        ({'refresh_until': None}, True),
+        (None, False),
+    ],
+)
+@pytest.mark.django_db
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('v3_endpoints', active=True)
+@override_switch('enable_smart_permission_ticket', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.requests.get')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_smart_permission_ticket_mints_access_token(
+    mock_get_signing_key,
+    mock_status_list_get,
+    continuation,
+    expect_refresh_token,
+    basic_user,
+    create_capability,
+    create_application,
+    client,
+):
+    """A verified ticket for a beneficiary with a crosswalk is exchanged for an access token whose extension
+    stores the ticket's revocation pointer and refresh_until; a refresh token is only issued with continuation."""
+    private_key = serialization.load_pem_private_key(get_test_private_key(), password=None)
+    mock_get_signing_key.return_value = private_key.public_key()
+    mock_status_list_get.return_value = build_status_list_response()
+
+    user = basic_user(mbi='1EG4TE5MK73')
+    eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
+    application = create_application(
+        name='ticket-app',
+        grant_type='authorization-code',
+        user=user,
+        allowed_auth_type=TOKEN_EXCHANGE_TYPE,
+        jwks_uri='http://localhost:8000/.well-known/jwks.json',
+        client_id=TEST_APP_CLIENT_ID,
+        client_secret=TEST_APP_CLIENT_SECRET,
+    )
+    application.scope.add(eob_capability)
+
+    now = int(time.time())
+    ticket_claims = {
+        'iss': 'https://issuer.example.org',
+        'sub': 'pat-user-99120',
+        'aud': 'https://hte.cms.gov/aligned-networks',
+        'exp': now + 300,
+        'iat': now,
+        'jti': str(uuid.uuid4()),
+        'ticket_type': 'https://smarthealthit.org/permission-ticket-type/patient-self-access-v1',
+        'subject': {
+            'patient': {
+                'resourceType': 'Patient',
+                'identifier': [{'system': 'http://hl7.org/fhir/sid/us-mbi', 'value': '1EG4-TE5-MK73'}],
+            }
+        },
+        'smart_scopes': ['patient/*.rs'],
+        'revocation': {'url': 'https://issuer.example.org/.well-known/status/patient-access', 'index': 4722},
+    }
+    if continuation is not None:
+        ticket_claims['continuation'] = continuation
+    headers = {'kid': TEST_APP_KID, 'typ': 'JWT'}
+
+    response = client.post(
+        '/v3/o/token',
+        data=urlencode(
+            {
+                'grant_type': TOKEN_EXCHANGE,
+                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+                'client_assertion': jwt.encode(
+                    construct_client_assertion_payload(TEST_APP_CLIENT_ID),
+                    get_test_private_key(),
+                    algorithm='RS384',
+                    headers=headers,
+                ),
+                'scope': EOB_SCOPE,
+                'subject_token': jwt.encode(ticket_claims, get_test_private_key(), algorithm='RS384', headers=headers),
+                'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
+            }
+        ),
+        content_type='application/x-www-form-urlencoded',
+    )
+    body = response.json()
+
+    assert response.status_code == HTTPStatus.OK, body
+    assert body['scope'] == EOB_SCOPE
+    token = get_access_token_model().objects.get(token_checksum=tkn_checksum(body['access_token']))
+    assert token.user == user
+    assert DataAccessGrant.objects.filter(beneficiary=user, application=application).exists()
+
+    extension = AccessTokenExtension.objects.get(access_token=token)
+    assert extension.revocation_url == 'https://issuer.example.org/.well-known/status/patient-access'
+    assert extension.revocation_index == 4722
+    expected_refresh_until = (
+        datetime.fromtimestamp(continuation['refresh_until'], tz=timezone.utc)
+        if continuation and continuation['refresh_until']
+        else None
+    )
+    assert extension.refresh_until == expected_refresh_until
+
+    assert ('refresh_token' in body) is expect_refresh_token
+    refresh_tokens = get_refresh_token_model().objects.filter(access_token=token)
+    assert refresh_tokens.count() == (1 if expect_refresh_token else 0)
+    if expect_refresh_token:
+        assert refresh_tokens.get().token == body['refresh_token']
+        assert refresh_tokens.get().user == user
+
+
+@pytest.mark.django_db
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('v3_endpoints', active=True)
+@override_switch('enable_smart_permission_ticket', active=True)
+@patch('apps.dot_ext.validators.requests.get')
+def test_smart_permission_ticket_unknown_patient_returns_401(
+    mock_status_list_get, basic_user, create_capability, create_application, client
+):
+    """A ticket whose MBI has no crosswalk record does not mint a token."""
+    mock_status_list_get.return_value = build_status_list_response()
+    user = basic_user(mbi='1SA0A00AA00')
+    eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
+    application = create_application(
+        name='ticket-app',
+        grant_type='authorization-code',
+        user=user,
+        allowed_auth_type=TOKEN_EXCHANGE_TYPE,
+        jwks_uri='http://localhost:8000/.well-known/jwks.json',
+        client_id=TEST_APP_CLIENT_ID,
+        client_secret=TEST_APP_CLIENT_SECRET,
+    )
+    application.scope.add(eob_capability)
+    ticket = jwt.encode(
+        {
+            'subject': {
+                'patient': {'identifier': [{'system': 'http://hl7.org/fhir/sid/us-mbi', 'value': '9ZZ9ZZ9ZZ99'}]}
+            },
+            'smart_scopes': ['patient/*.rs'],
+        },
+        get_test_private_key(),
+        algorithm='RS384',
+    )
+
+    response = client.post(
+        '/v3/o/token',
+        data=urlencode(
+            {
+                'grant_type': TOKEN_EXCHANGE,
+                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+                'client_assertion': jwt.encode(
+                    construct_client_assertion_payload(TEST_APP_CLIENT_ID), get_test_private_key(), algorithm='RS384'
+                ),
+                'scope': EOB_SCOPE,
+                'subject_token': ticket,
+                'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
+            }
+        ),
+        content_type='application/x-www-form-urlencoded',
+    )
+
+    assert response.status_code == HTTPStatus.UNAUTHORIZED
+    assert response.json()['message'] == PATIENT_DATA_CANNOT_BE_FOUND
+    assert not get_access_token_model().objects.exists()

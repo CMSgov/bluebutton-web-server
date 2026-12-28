@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -5,8 +6,9 @@ from django.core.exceptions import ValidationError
 from django.http import HttpRequest
 from django.test import TestCase
 
-from apps.constants import CLIENT_CREDENTIALS, REFRESH_TOKEN, TEST_APP_CLIENT_ID
+from apps.constants import CLIENT_CREDENTIALS, REFRESH_TOKEN, TEST_APP_CLIENT_ID, TOKEN_EXCHANGE
 from apps.dot_ext.constants import V2_SCOPES_ALL
+from apps.dot_ext.models import Application
 from apps.dot_ext.oauth2_validators import OAuth2Validator, SingleAccessTokenValidator
 from apps.dot_ext.validators import validate_uris
 
@@ -134,3 +136,22 @@ def test_validate_scopes(create_application, scopes, grant_type):
             result = validator.validate_scopes(client_id, scopes, app, request)
 
             assert result
+
+
+@pytest.mark.parametrize(
+    'allowed_auth_type, grant_type, expected',
+    [
+        ('TOKEN_EXCHANGE', TOKEN_EXCHANGE, True),
+        ('AUTH_CODE_AND_TOKEN_EXCHANGE', TOKEN_EXCHANGE, True),
+        ('CLIENT_CREDENTIALS', TOKEN_EXCHANGE, False),
+        ('AUTH_CODE', TOKEN_EXCHANGE, False),
+        # Refresh tokens derived from tickets must be refreshable by token exchange only applications
+        ('TOKEN_EXCHANGE', REFRESH_TOKEN, True),
+        ('CLIENT_CREDENTIALS', REFRESH_TOKEN, True),
+    ],
+)
+def test_validate_grant_type_token_exchange(allowed_auth_type, grant_type, expected):
+    client = Application(allowed_auth_type=allowed_auth_type, authorization_grant_type='authorization-code')
+    request = SimpleNamespace(client=client)
+
+    assert OAuth2Validator().validate_grant_type('client-id', grant_type, client, request) is expected
