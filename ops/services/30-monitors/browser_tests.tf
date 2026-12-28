@@ -22,11 +22,12 @@ locals {
 
   set_cookie = join("\n", [for c in local._cookies : "${c.cookie}; Domain=${c.domain}; Secure; HttpOnly" if c.when])
 
-  versions = ["2", "3"]
+
+  browser_versions = ["3"]
 }
 
 resource "datadog_synthetics_test" "test_client_auth_flow_and_calls" {
-  for_each = toset(local.versions)
+  for_each = toset(local.browser_versions)
 
   type   = "browser"
   status = "live"

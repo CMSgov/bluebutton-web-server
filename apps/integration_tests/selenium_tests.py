@@ -13,20 +13,6 @@ class TestBlueButtonAPI(SeleniumGenericTests):
     """
 
     @screenshot_on_exception
-    def test_auth_grant_fhir_calls_v2(self):
-        """
-        Test authorizing through the test client, using v2 URLs, and ensuring all of the
-        FHIR resources are returned (ie. the EOB, Patient, Coverage, and ExplanationOfBenefit resources)
-        """
-        step = [0]
-        test_name = 'auth_grant_fhir_calls_v2'
-        api_ver = Versions.V2
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, True)
-        self._play(TESTS[test_name], step, api_ver=api_ver)
-        self._testclient_home()
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, False)
-
-    @screenshot_on_exception
     def test_auth_grant_fhir_calls_v3(self):
         """
         Test authorizing through the test client, using v3 URLs, and ensuring all of the
@@ -35,37 +21,6 @@ class TestBlueButtonAPI(SeleniumGenericTests):
         step = [0]
         test_name = 'auth_grant_fhir_calls_v3'
         api_ver = Versions.V3
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, True)
-        self._play(TESTS[test_name], step, api_ver=api_ver)
-        self._testclient_home()
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, False)
-
-    @screenshot_on_exception
-    def test_auth_deny_fhir_calls_v2(self):
-        """
-        Test denying authorization through the test client, using v2 URLs, and ensuring all of the
-        FHIR resources are NOT returned (ie. the EOB, Patient, Coverage, and ExplanationOfBenefit resources)
-        """
-        step = [0]
-        test_name = 'auth_deny_fhir_calls_v2'
-        api_ver = Versions.V2
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, True)
-        self._play(TESTS[test_name], step, api_ver=api_ver)
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, False)
-
-    @screenshot_on_exception
-    def test_auth_grant_w_no_demo_v2(self):
-        """
-        Test authorizing through the test client, using v2 URLs, and ensuring all of the
-        FHIR resources are returned (ie. the EOB, Patient, Coverage, and ExplanationOfBenefit resources)
-        when the user has NOT chosen to share their demographic data in the system
-        """
-        step = [0]
-        if USE_NEW_PERM_SCREEN == 'true':
-            test_name = 'auth_grant_w_no_demo_new_perm_screen'
-        else:
-            test_name = 'auth_grant_w_no_demo_v2'
-        api_ver = Versions.V2
         self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, True)
         self._play(TESTS[test_name], step, api_ver=api_ver)
         self._testclient_home()
@@ -87,22 +42,6 @@ class TestBlueButtonAPI(SeleniumGenericTests):
             self._play(TESTS[test_name], step, api_ver=api_ver)
         else:
             print('Skip test ' + test_name + ' - only for new perm screen.')
-        self._testclient_home()
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, False)
-
-    @screenshot_on_exception
-    def test_v2_authorization_and_scopes(self):
-        """
-        Test authorizing through the test client, using v2 URLs, and ensuring all of the
-        SMART App v2 Scopes are available within the returned token
-        """
-        step = [0]
-        test_name = 'authorize_get_v2_scopes'
-        api_ver = Versions.V2
-        self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, True)
-
-        self._play(TESTS[test_name], step, api_ver=api_ver)
-
         self._testclient_home()
         self._print_testcase_banner(test_name, api_ver, step[0], self.use_mslsx, False)
 

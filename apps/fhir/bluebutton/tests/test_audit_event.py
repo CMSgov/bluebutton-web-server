@@ -38,6 +38,7 @@ def test_audit_event_call_without_audit_event_scope(basic_user, get_access_token
     assert response.json()['detail'] == MESSAGE_NO_PERMISSION
 
 
+@override_switch('enable_v2', active=True)
 @override_switch('v3_endpoints', active=True)
 @override_switch('require-scopes', active=True)
 def test_v2_audit_event_call_confirm_not_found(basic_user, get_access_token):

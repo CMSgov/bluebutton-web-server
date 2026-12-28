@@ -17,9 +17,11 @@ from apps.accounts.models import UserProfile
 from apps.capabilities.models import ProtectedCapability
 from apps.constants import HHS_SERVER_LOGNAME_FMT
 from apps.dot_ext.constants import (
+    AUTH_CODE_TYPE,
     BENE_PERSONAL_INFO_SCOPES,
-    CLIENT_CREDENTIALS_SUPPORTED_TYPES,
     GENERATE_CLIENT_SECRET,
+    JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES,
+    JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE,
     NO_CHANGE,
     NO_CLIENT_SECRET,
     PRINTABLE_SPECIAL_ASCII,
@@ -121,17 +123,15 @@ class CustomRegisterApplicationForm(forms.ModelForm):
                 self.cleaned_data['jwks_uri'] = self.instance.jwks_uri
             else:
                 # Defaults for a new application if the fields are not present in the form data
-                self.cleaned_data['allowed_auth_type'] = 'AUTH_CODE'
+                self.cleaned_data['allowed_auth_type'] = AUTH_CODE_TYPE
                 self.cleaned_data['jwks_uri'] = None
 
         allowed_auth_type = self.cleaned_data.get('allowed_auth_type')
         jwks_uri = self.cleaned_data.get('jwks_uri')
 
-        # Ensure that jwks_uri is not null when allowed_auth_type is 'client_credentials' or 'both'
-        if allowed_auth_type in CLIENT_CREDENTIALS_SUPPORTED_TYPES and not jwks_uri:
-            raise forms.ValidationError(
-                "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'."
-            )
+        # Ensure that jwks_uri is not null when allowed_auth_type contains client_credentials or token_exchange
+        if allowed_auth_type in JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES and not jwks_uri:
+            raise forms.ValidationError(JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE)
 
         return self.cleaned_data
 
@@ -315,11 +315,9 @@ class CreateApplicationForm(CustomRegisterApplicationForm):
         if 'allowed_auth_type' in self.cleaned_data and 'jwks_uri' in self.cleaned_data:
             allowed_auth_type = self.cleaned_data.get('allowed_auth_type')
             jwks_uri = self.cleaned_data.get('jwks_uri')
-            # Ensure that jwks_uri is not null when allowed_auth_type is 'client_credentials' or 'both'
-            if allowed_auth_type in CLIENT_CREDENTIALS_SUPPORTED_TYPES and not jwks_uri:
-                raise forms.ValidationError(
-                    "The jwks_uri cannot be empty when allowed_auth_type is 'client_credentials' or 'both'."
-                )
+            # Ensure that jwks_uri is not null when allowed_auth_type contains client_credentials or token_exchange
+            if allowed_auth_type in JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES and not jwks_uri:
+                raise forms.ValidationError(JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE)
 
         if 'require_demographic_scopes' in self.cleaned_data and 'scope' in self.cleaned_data:
             require_demographic_scopes = self.cleaned_data['require_demographic_scopes']

@@ -78,7 +78,7 @@ class SearchView(FhirDataView):
         return super().get(request, self.resource_type, *args, **kwargs)
 
     def build_url(self, fhir_settings, resource_type, *args, **kwargs):
-        if fhir_settings.fhir_url.endswith('v1/fhir/'):
+        if fhir_settings.fhir_url.endswith('v1/fhir/'):  # Once v1 if retired, this can be removed.
             # only if called by tests
             return '{}{}/'.format(fhir_settings.fhir_url, resource_type)
         else:

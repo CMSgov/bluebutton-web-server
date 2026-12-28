@@ -36,6 +36,8 @@ from apps.test import BaseApiTest
 from hhs_oauth_server.settings.base import MOCK_FHIR_ENDPOINT_HOSTNAME
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestApplicationRegistrationView(BaseApiTest):
     maxDiff = 2000
 
@@ -116,6 +118,8 @@ class TestApplicationRegistrationView(BaseApiTest):
         )
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestApplicationUpdateView(BaseApiTest):
     maxDiff = 2000
 
@@ -170,6 +174,8 @@ class TestApplicationUpdateView(BaseApiTest):
             app.delete()
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestAuthorizationView(BaseApiTest):
     MOCK_FHIR_URL = MOCK_FHIR_ENDPOINT_HOSTNAME  # "fhir.backend.bluebutton.hhsdevcloud.us"
     MOCK_FHIR_PATIENT_READVIEW_PATH = r'/v1/fhir/Patient/[-]?\d+[/]?'
@@ -443,6 +449,8 @@ class TestAuthorizationView(BaseApiTest):
                         self._assertScopeResponse(scope, scopes_granted_access_token, response, content)
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestTokenView(BaseApiTest):
     test_uuid = '0123456789abcdefghijklmnopqrstuvwxyz'
     test_username = '0123456789abcdefghijklmnopqrstuvwxyz'

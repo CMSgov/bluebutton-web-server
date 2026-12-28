@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytz
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core import mail
 from django.test import TestCase
 from django.test.client import Client
 from django.urls import reverse
@@ -15,12 +17,15 @@ from apps.accounts.constants import (
     MAIL_SENT_EVENT,
     MAILER_EVENT_LOGGERS,
 )
+from apps.accounts.emails import get_hostname, send_activation_key_via_email
 from apps.accounts.models import ActivationKey, UserIdentificationLabel, UserProfile
 from apps.constants import USER_TYPE_DEV
 from apps.fhir.bluebutton.models import Crosswalk
 from apps.logging.utils import cleanup_logger, get_log_content, redirect_loggers_custom
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class CreateDeveloperAccountTestCase(TestCase):
     """
     Test Developer Account Creation
@@ -48,8 +53,17 @@ class CreateDeveloperAccountTestCase(TestCase):
     def tearDown(self):
         cleanup_logger(self.logger_registry)
 
+    @override_switch('outreach_email', active=True)
+    def test_activation_email_uses_v2(self):
+        user = SimpleNamespace(username='test@example.com', email='test@example.com')
+        send_activation_key_via_email(user, 'sample-key')
+        expected = get_hostname() + reverse('activation_verify_v2', args=('sample-key',))
+        self.assertIn(expected, mail.outbox[-1].body)
+        self.assertIn(expected, mail.outbox[-1].alternatives[0].content)
+
     @override_switch('signup', active=True)
     @override_switch('login', active=True)
+    @override_switch('enable_v1', active=False)
     def test_valid_account_create(self):
         """
         Create an Account Valid
@@ -65,9 +79,10 @@ class CreateDeveloperAccountTestCase(TestCase):
             'identification_choice': str(ident_choice.pk),
         }
 
-        response = self.client.post(self.url, form_data, follow=True)
+        response = self.client.post(reverse('accounts_create_account_v2'), form_data, follow=True)
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.redirect_chain[0][0], reverse('login_v2'))
         self.assertContains(response, 'Please check your email')
 
         # verify username is lowercase
@@ -151,6 +166,7 @@ class CreateDeveloperAccountTestCase(TestCase):
         # simulate account verify link clicked, and account activated
         response = self.client.get(reverse('activation_verify', args=(key.key,)), follow=True)
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.redirect_chain[0][0], reverse('login_v2'))
         self.assertContains(response, LOGIN_MSG_ACTIVATED)
         # assert a successful account verify request does not trigger any email
         log_rec_mailer = get_log_content(self.logger_registry, ACCT_MAIL_LOGGER_NAME, MAILER_EVENT_LOGGERS)

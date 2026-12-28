@@ -117,6 +117,7 @@ AUDIT_EVENT_SCOPE = 'patient/AuditEvent.rs'
 AUDIT_EVENT_READ_SCOPE = 'patient/AuditEvent.r'
 AUDIT_EVENT_SEARCH_SCOPE = 'patient/AuditEvent.s'
 AUDIT_EVENT_SCOPE_SET = {AUDIT_EVENT_SCOPE, AUDIT_EVENT_READ_SCOPE, AUDIT_EVENT_SEARCH_SCOPE}
+COVERAGE_ELIGIBILITY_REQUEST_SCOPE = '__coverage-eligibility.submit'
 
 OPERATION_OUTCOME = 'OperationOutcome'
 
@@ -134,6 +135,7 @@ USER_CHOICES = (
 TEST_APP_CLIENT_ID = 'test-client-id'
 TEST_APP_CLIENT_SECRET = 'test-client-secret'
 CLIENT_CREDENTIALS = 'client_credentials'
+TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange'
 REFRESH_TOKEN = 'refresh_token'
 CLIENT_CONFIDENTIAL_ASYMMETRIC = 'client-confidential-asymmetric'
 

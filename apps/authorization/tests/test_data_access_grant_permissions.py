@@ -36,6 +36,8 @@ class StubDate(datetime):
     pass
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestDataAccessPermissions(BaseApiTest):
     """
     Provides data access tests related to the

@@ -12,6 +12,8 @@ from apps.constants import HHS_SERVER_LOGNAME_FMT, LAUNCH_SCOPE, OPENID_SCOPE
 
 logger = logging.getLogger(HHS_SERVER_LOGNAME_FMT.format(__name__))
 
+COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH = r'/v[3]/fhir/CoverageEligibilityRequest/\$submit[/]?$'
+
 
 def create_group(name='BlueButton'):
 
@@ -430,6 +432,26 @@ def create_audit_event_search_capability(group):
     return c
 
 
+def create_coverage_eligibility_request_submit_capability(group):
+    c = None
+    description = 'CoverageEligibilityRequest FHIR Resource $submit operation'
+    title = 'Submit coverage eligibility requests'
+    smart_scope_string = '__coverage-eligibility.submit'
+    protected_resources = []
+    protected_resources.append(['POST', COVERAGE_ELIGIBILITY_REQUEST_SUBMIT_PATH])
+
+    if not ProtectedCapability.objects.filter(slug=smart_scope_string).exists():
+        c = ProtectedCapability.objects.create(
+            group=group,
+            title=title,
+            description=description,
+            default=False,
+            slug=smart_scope_string,
+            protected_resources=json.dumps(protected_resources, indent=4),
+        )
+    return c
+
+
 class Command(BaseCommand):
     help = 'Create BlueButton Group and Scopes'
 
@@ -452,6 +474,7 @@ class Command(BaseCommand):
         create_openid_capability(g)
         create_token_management_capability(g)
         create_token_introspect_capability(g)
+        create_coverage_eligibility_request_submit_capability(g)
 
         if switch_is_active('enable_auditevents'):
             create_audit_event_read_search_capability(g)

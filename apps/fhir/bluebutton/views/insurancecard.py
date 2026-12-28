@@ -72,7 +72,7 @@ class DigitalInsuranceCardView(FhirDataView):
         return {'_format': 'application/fhir+json'}
 
     def build_url(self, fhir_settings, resource_type, resource_id=None, *args, **kwargs):
-        if fhir_settings.fhir_url.endswith('v1/fhir/'):
+        if fhir_settings.fhir_url.endswith('v1/fhir/'):  # Once v1 if retired, this can be removed.
             # only if called by tests
             return f'{fhir_settings.fhir_url}{resource_type}/'
         else:

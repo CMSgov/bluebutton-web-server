@@ -310,7 +310,7 @@ def blue_button_scopes(db):
     management command and returns the patient/coverage/eob ones keyed by slug.
 
     Kept as its own fixture rather than folded into create_token because the
-    command creates 17 ProtectedCapability rows (20 if enable_auditevents is enabled), and rows with default=True are
+    command creates 18 ProtectedCapability rows (21 if enable_auditevents is enabled), and rows with default=True are
     available to EVERY application (see dot_ext.scopes.get_available_scopes,
     which ORs Q(default=True) with Q(application=application)). Tests that assert
     on scope enforcement should not pay that side effect unless they ask for it.
@@ -481,7 +481,7 @@ def create_auth_code(basic_user, create_application, create_capability, get_auth
         redirect_uri: str = 'com.custom.bluebutton://example.it',
         version: int = 3,
         scope_name: str = EOB_SCOPE,
-        urls: list[list[str]] = [['GET', '/v/fhir/ExplanationOfBenefit[/]?$']],
+        urls: list[list[str]] = [['GET', '/v[123]/fhir/ExplanationOfBenefit[/]?$']],
         code_challenge: str = 'sZrievZsrYqxdnu2NVD603EiYBM18CuzZpwB-pOSZjo',
         **app_kwargs,
     ):
