@@ -371,7 +371,7 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
                     algorithms=ACCEPTED_JWT_ALGORITHMS,
                 )
             except jwt.PyJWTError as e:
-                self._log_failure(error_message=f'"Client assertion JWT decode failed: {e}')
+                self._log_failure(error_message=f'client_assertion JWT decode failed: {e}')
                 raise InvalidRequestError
 
             payload, header = data.get('payload'), data.get('header')
@@ -953,7 +953,8 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         and asymmetric auth flow.
 
         Args:
-            subject_token (str): The JWT token/client assertion to validate and decode.
+            subject_token (str): The JWT subject token to validate and decode.
+            jwks_uri (str): The URI of the JSON Web Key Set to use for signature verification.
 
         Raises:
             InvalidRequestError: If the token is invalid or any validation checks fail.
@@ -997,6 +998,10 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
 
             if payload.get('exp') - datetime.now(timezone.utc).timestamp() > 300:
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
+                raise InvalidRequestError
+
+            if not cache.add(f'{payload.get("iss")}-{payload.get("jti")}', 'sentinel', 300):
+                self._log_failure(error_message='jti/iss combo replay')
                 raise InvalidRequestError
 
             self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
