@@ -912,7 +912,8 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             InvalidRequestError: if the token is not valid
         """
         payload, signing_key = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
-        self.thumbprint = self._calculate_thumbprint(signing_key)
+        if signing_key:
+            self.thumbprint = self._calculate_thumbprint(signing_key)
         # NOTE: Need to return the subject token payload when doing subject identity evidence story
         self._decode_and_validate_subject_token(self.subject_token, self.app.jwks_uri)
         # NOTE: More validation will be added here in future stories
@@ -1007,8 +1008,9 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
             self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
 
             aud = payload.get('aud')
-            if (aud == ALIGNED_NETWORKS_AUD and payload.get('aud_type') != TRUST_FRAMEWORK_AUD_TYPE) or (
-                aud == token_endpoint and payload.get('aud_type') != RESOURCE_SERVER_AUD_TYPE
+            aud_type = payload.get('aud_type')
+            if (aud == ALIGNED_NETWORKS_AUD and aud_type != TRUST_FRAMEWORK_AUD_TYPE) or (
+                aud == token_endpoint and aud_type != RESOURCE_SERVER_AUD_TYPE
             ):
                 self._log_failure(error_message='JWT aud_type is not accepted by SMART Permission Tickets')
                 raise InvalidRequestError

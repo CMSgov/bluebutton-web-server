@@ -1,5 +1,7 @@
 import base64
 import hashlib
+import json
+import logging
 import os
 import secrets
 import time
@@ -39,6 +41,7 @@ from apps.dot_ext.constants import (
     SUBJECT_TOKEN_TYPE_VALUE,
     TOKEN_EXCHANGE_TYPE,
 )
+from apps.dot_ext.tests.test_validators import build_subject_token_jwt
 from apps.wellknown.views.jwks import _test_private_keys
 
 # The v3 token endpoint. This MUST be identical everywhere it appears: it is both
@@ -65,9 +68,23 @@ CLEAR_CLIENT_SECRET = os.getenv('CLEAR_CLIENT_SECRET')
 # The key id advertised in the testclient's self-hosted JWKS and stamped on the
 # client_assertion header.
 TEST_APP_KID = 'local-jwks-rs384'
+TEST_APP_THUMBPRINT = None
 
 # Convert the raw string to a boolean for easier use in the test
 is_client_enabled = ENABLE_CLIENT.lower() == 'true'
+
+
+def get_test_rsa_thumbprint() -> str:
+    pem = get_test_private_key()
+    pem_bytes = pem.encode('utf-8') if isinstance(pem, str) else pem
+    rsa_key = serialization.load_pem_private_key(pem_bytes, password=None)
+
+    public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(rsa_key.public_key(), as_dict=True)
+    canonical = json.dumps(
+        {k: public_jwk[k] for k in ('e', 'kty', 'n')},
+        separators=(',', ':'),
+    ).encode('utf-8')
+    return base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b'=').decode('ascii')
 
 
 def get_test_private_key() -> bytes | str:
@@ -280,6 +297,7 @@ def construct_client_assertion_payload(app_client_id: str) -> dict:
         'aud': BB2_TOKEN_URL,
         'jti': str(uuid.uuid4()),  # Randomly generated uuid
         'exp': int(time.time()) + 300,  # Current time + 5 minutes (300 seconds)
+        'iat': int(time.time()),  # Issued at current time
     }
 
 
@@ -983,3 +1001,198 @@ def test_smart_permission_ticket_integration_test_failures(
 
         assert access_token_response.status_code == expected['status_code']
         assert expected['error_description'] in access_token_response_json.values()
+
+
+@pytest.mark.integration
+@override_switch('smart_permission_ticket_validation', active=True)
+@override_switch('v3_endpoints', active=True)
+def test_smart_permission_ticket_integration_invalid_footprint(
+    basic_user, create_capability, create_application, client, caplog
+):
+    caplog.set_level(logging.WARNING)
+    with override_switch('enable_smart_permission_ticket', active=True):
+        client_id = TEST_APP_CLIENT_ID
+        scope_name = EOB_SCOPE
+        grant_type = TOKEN_EXCHANGE
+        user = basic_user()
+        eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
+        application = create_application(
+            name='test',
+            grant_type='authorization-code',
+            user=user,
+            allowed_auth_type=TOKEN_EXCHANGE_TYPE,
+            jwks_uri='http://localhost:8000/.well-known/jwks.json',
+            client_id=TEST_APP_CLIENT_ID,
+            client_secret=TEST_APP_CLIENT_SECRET,
+        )
+        application.scope.add(eob_capability)
+        private_key = get_test_private_key()
+
+        client_assertion_payload = construct_client_assertion_payload(client_id)
+        subject_token_payload = build_subject_token_jwt(private_key)
+
+        client_assertion = jwt.encode(
+            client_assertion_payload,
+            private_key,
+            algorithm='RS384',
+            headers={
+                'kid': TEST_APP_KID,
+                'typ': 'JWT',
+            },
+        )
+
+        token_request_data = {
+            'client_assertion': client_assertion,
+            'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+            'grant_type': grant_type,
+            'scope': scope_name,
+            'subject_token': subject_token_payload,
+            'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
+        }
+
+        access_token_response = client.post(
+            '/v3/o/token',
+            data=urlencode(token_request_data),
+            content_type='application/x-www-form-urlencoded',
+        )
+
+        assert access_token_response.status_code == HTTPStatus.BAD_REQUEST
+        assert any(
+            'JWT presenter_binding jkt does not match client assertion thumbprint' in record.getMessage()
+            for record in caplog.records
+        )
+
+
+@pytest.mark.integration
+@override_switch('smart_permission_ticket_validation', active=True)
+@override_switch('v3_endpoints', active=True)
+def test_smart_permission_ticket_integration_invalid_scopes(
+    basic_user, create_capability, create_application, client, caplog
+):
+    caplog.set_level(logging.WARNING)
+    with override_switch('enable_smart_permission_ticket', active=True):
+        client_id = TEST_APP_CLIENT_ID
+        scope_name = EOB_SCOPE
+        grant_type = TOKEN_EXCHANGE
+        user = basic_user()
+        eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
+        application = create_application(
+            name='test',
+            grant_type='authorization-code',
+            user=user,
+            allowed_auth_type=TOKEN_EXCHANGE_TYPE,
+            jwks_uri='http://localhost:8000/.well-known/jwks.json',
+            client_id=TEST_APP_CLIENT_ID,
+            client_secret=TEST_APP_CLIENT_SECRET,
+        )
+        application.scope.add(eob_capability)
+        private_key = get_test_private_key()
+
+        client_assertion_payload = construct_client_assertion_payload(client_id)
+        # Use the correct thumbprint for the presenter_binding jkt.
+        # Try requesting a scope that isn't a subset of the smart scopes of the subject token.
+        subject_token_payload = build_subject_token_jwt(
+            private_key,
+            payload_overrides={
+                'presenter_binding': {'method': 'jkt', 'jkt': get_test_rsa_thumbprint()},
+                'smart_scopes': ['patient/Coverage.rs', 'patient/Patient.rs'],
+            },
+        )
+
+        client_assertion = jwt.encode(
+            client_assertion_payload,
+            private_key,
+            algorithm='RS384',
+            headers={
+                'kid': TEST_APP_KID,
+                'typ': 'JWT',
+            },
+        )
+
+        token_request_data = {
+            'client_assertion': client_assertion,
+            'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+            'grant_type': grant_type,
+            'scope': scope_name,
+            'subject_token': subject_token_payload,
+            'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
+        }
+
+        access_token_response = client.post(
+            '/v3/o/token',
+            data=urlencode(token_request_data),
+            content_type='application/x-www-form-urlencoded',
+        )
+
+        assert access_token_response.status_code == HTTPStatus.BAD_REQUEST
+        assert any('Requested scopes exceed ticket smart_scopes' in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.integration
+@override_switch('v3_endpoints', active=True)
+@pytest.mark.parametrize(
+    'switch_activated',
+    [True, False],
+)
+def test_smart_permission_ticket_validation_integration_successful(
+    switch_activated, basic_user, create_capability, create_application, client, caplog
+):
+    caplog.set_level(logging.WARNING)
+    with override_switch('enable_smart_permission_ticket', active=True):
+        with override_switch('smart_permission_ticket_validation', active=switch_activated):
+            client_id = TEST_APP_CLIENT_ID
+            scope_name = EOB_SCOPE
+            grant_type = TOKEN_EXCHANGE
+            user = basic_user()
+            eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
+            application = create_application(
+                name='test',
+                grant_type='authorization-code',
+                user=user,
+                allowed_auth_type=TOKEN_EXCHANGE_TYPE,
+                jwks_uri='http://localhost:8000/.well-known/jwks.json',
+                client_id=TEST_APP_CLIENT_ID,
+                client_secret=TEST_APP_CLIENT_SECRET,
+            )
+            application.scope.add(eob_capability)
+            private_key = get_test_private_key()
+
+            client_assertion_payload = construct_client_assertion_payload(client_id)
+            # Use the correct thumbprint for the presenter_binding jkt.
+            # Try requesting a scope that isn't a subset of the smart scopes of the subject token.
+            subject_token_payload = build_subject_token_jwt(
+                private_key,
+                payload_overrides={
+                    'presenter_binding': {'method': 'jkt', 'jkt': get_test_rsa_thumbprint()},
+                    'smart_scopes': [EOB_SCOPE],
+                },
+            )
+
+            client_assertion = jwt.encode(
+                client_assertion_payload,
+                private_key,
+                algorithm='RS384',
+                headers={
+                    'kid': TEST_APP_KID,
+                    'typ': 'JWT',
+                },
+            )
+
+            token_request_data = {
+                'client_assertion': client_assertion,
+                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+                'grant_type': grant_type,
+                'scope': scope_name,
+                'subject_token': subject_token_payload,
+                'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
+            }
+
+            client.post(
+                '/v3/o/token',
+                data=urlencode(token_request_data),
+                content_type='application/x-www-form-urlencoded',
+            )
+            # Typically, we expect two log records: one for the smart permission ticket warning
+            # and another one for the request error. Since we have the waffle switch not activated,
+            # we only expect the request error alone.
+            assert len(caplog.records) == 1
