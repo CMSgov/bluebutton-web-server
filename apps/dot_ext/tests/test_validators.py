@@ -1596,9 +1596,9 @@ def test_validate_request_params_ticket_smart_scopes(smart_scopes, requested_sco
         ([{'system': CC_SYSTEM_MEDICARE_NUMBER, 'value': '1SA0A00AA00'}], '1SA0A00AA00'),
         (
             [{'system': 'urn:other', 'value': 'x'}, {'system': CC_SYSTEM_MEDICARE_NUMBER, 'value': '1SA0A00AA00'}],
-            '1EG4TE5MK73',
+            '1SA0A00AA00',
         ),
-        ([{'system': 'urn:other', 'value': '1EG4TE5MK73'}], None),
+        ([{'system': 'urn:other', 'value': '1SA0A00AA00'}], None),
         ([{'system': CC_SYSTEM_MEDICARE_NUMBER, 'value': 'not-an-mbi'}], None),
         ([{'system': CC_SYSTEM_MEDICARE_NUMBER, 'value': 12345678901}], None),
         (None, None),
