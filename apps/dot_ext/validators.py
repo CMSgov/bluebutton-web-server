@@ -68,6 +68,7 @@ from apps.dot_ext.constants import (
     TICKET_REVOCATION_REQUEST_TIMEOUT_SECONDS,
     TICKET_REVOKED_ERROR,
     TICKET_SCOPE_NOT_PERMITTED_ERROR,
+    TICKET_VERIFICATION_FAILED_ERROR,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
@@ -344,25 +345,24 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
         return None
 
     def _decode_ticket(self) -> dict:
-        """Decodes the ticket (subject_token). When the smart_permission_ticket_validation switch is active, the
-        signature is verified against the requesting application's jwks_uri, along with exp/iat and the presence
-        of the required claims. Otherwise the claims are read without verification, matching client assertions.
+        """Verifies and decodes the ticket (subject_token): the signature against the requesting application's
+        jwks_uri, exp/iat, and the presence of the required claims.
+
+        Fails closed: tickets are never read without verification, because a validated ticket mints access
+        tokens. If the smart_permission_ticket_validation switch is not active, every ticket is rejected.
 
         Raises:
-            InvalidRequestError: if the ticket cannot be decoded or fails verification
+            InvalidRequestError: if verification is disabled, or the ticket cannot be decoded or verified
         """
-        subject_token = self.request.POST.get('subject_token', '')
         if not waffle.switch_is_active('smart_permission_ticket_validation'):
-            try:
-                return jwt.decode(subject_token, options={'verify_signature': False})
-            except jwt.PyJWTError as e:
-                self._log_failure(error_message=f'subject_token could not be decoded: {e}')
-                raise InvalidRequestError('subject_token is malformed')
+            self._log_failure(error_message='subject_token rejected; smart_permission_ticket_validation is not active')
+            raise InvalidRequestError(TICKET_VERIFICATION_FAILED_ERROR)
 
         if not self.app.jwks_uri:
             self._log_failure(error_message='Cannot verify subject_token; application has no jwks_uri')
-            raise InvalidRequestError('subject_token could not be verified')
+            raise InvalidRequestError(TICKET_VERIFICATION_FAILED_ERROR)
 
+        subject_token = self.request.POST.get('subject_token', '')
         try:
             signing_key = SmartPermissionTicketJWTValidator(
                 request=self.request, app=self.app, grant_type=self.grant_type
@@ -382,7 +382,7 @@ class SmartPermissionTicketTokenRequestValidator(BaseTokenRequestValidator):
             raise
         except (jwt.PyJWTError, AttributeError) as e:
             self._log_failure(error_message=f'subject_token verification failed: {e}')
-            raise InvalidRequestError('subject_token could not be verified')
+            raise InvalidRequestError(TICKET_VERIFICATION_FAILED_ERROR)
 
     def _check_scopes(self, ticket: dict) -> None:
         """Ensures every requested scope is permitted by the ticket's smart_scopes claim.

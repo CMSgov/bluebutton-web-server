@@ -54,6 +54,7 @@ from apps.dot_ext.constants import (
     TICKET_REVOCATION_MAX_RESPONSE_BYTES,
     TICKET_REVOKED_ERROR,
     TICKET_SCOPE_NOT_PERMITTED_ERROR,
+    TICKET_VERIFICATION_FAILED_ERROR,
     TOKEN_EXCHANGE_TYPE,
 )
 from apps.dot_ext.validators import (
@@ -119,8 +120,6 @@ INVALID_VALIDATOR_AND_AUTH_TYPE_PAIRS = [
     (SmartPermissionTicketTokenRequestValidator, AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE),
 ]
 
-# Tickets in these unit tests are not signature-verified. Any key of sufficient length works
-TICKET_SIGNING_SECRET = 'unit-test-ticket-signing-secret-0123456789'
 TICKET_PATIENT_MBI = '1EG4-TE5-MK73'
 TICKET_BASE_CLAIMS = {
     'iss': 'https://trusted-issuer.org',
@@ -132,6 +131,38 @@ TICKET_BASE_CLAIMS = {
         }
     },
 }
+# Stands in for the key published at the requesting application's jwks_uri
+TICKET_RSA_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+TICKET_JWKS_URI = 'https://client.example.org/.well-known/jwks.json'
+
+
+def encode_ticket(claims: dict, signing_key=TICKET_RSA_KEY) -> str:
+    """RS384-signs a ticket, defaulting the required claims. A claim set to None is omitted."""
+    now = int(datetime.datetime.now(timezone.utc).timestamp())
+    ticket_claims = {
+        'sub': 'pat-user',
+        'aud': 'https://hte.cms.gov/aligned-networks',
+        'iat': now,
+        'exp': now + 24 * 3600,
+        'jti': 'ticket-jti',
+        **claims,
+    }
+    ticket_claims = {k: v for k, v in ticket_claims.items() if v is not None}
+    return jwt.encode(ticket_claims, signing_key, algorithm='RS384', headers={'kid': 'ticket-kid'})
+
+
+@pytest.fixture
+def verified_tickets(db):
+    """Enables ticket verification, with TICKET_RSA_KEY as the key published at the application's jwks_uri."""
+    with (
+        override_switch('smart_permission_ticket_validation', active=True),
+        patch(
+            'apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key',
+            return_value=TICKET_RSA_KEY.public_key(),
+        ) as mock_get_signing_key,
+    ):
+        yield mock_get_signing_key
+
 
 VALID_POST_DATA = {
     CMSAlignedNetworksTokenRequestValidator: {
@@ -154,7 +185,7 @@ VALID_POST_DATA = {
         'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
         'client_assertion': 'valid.jwt.string',
         'scope': 'patient/ExplanationOfBenefit.rs',
-        'subject_token': jwt.encode(TICKET_BASE_CLAIMS, TICKET_SIGNING_SECRET, algorithm='HS256'),
+        'subject_token': encode_ticket(TICKET_BASE_CLAIMS),
         'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
     },
 }
@@ -178,6 +209,8 @@ def make_validator(validator_class):
         client_id='test_client_id',
         allowed_auth_type=AUTH_CODE_TYPE,
     )
+    if validator_class == SmartPermissionTicketTokenRequestValidator:
+        app.jwks_uri = TICKET_JWKS_URI
     request = SimpleNamespace(path='v3/o/token')
     return validator_class(app=app, request=request, grant_type=grant_type)
 
@@ -1155,7 +1188,7 @@ def test_check_if_call_is_allowed_forbidden_auth_type(validator_class, allowed_a
 
 
 @pytest.mark.parametrize('validator_class', VALID_POST_DATA.keys())
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_success(validator_class):
     """Test that validate_request_params passes with valid POST data."""
     validator = make_validator(validator_class)
@@ -1274,7 +1307,7 @@ def make_ticket_validator(revocation, continuation=None) -> SmartPermissionTicke
         claims['continuation'] = continuation
     validator.request.POST = {
         **VALID_POST_DATA[SmartPermissionTicketTokenRequestValidator],
-        'subject_token': jwt.encode(claims, TICKET_SIGNING_SECRET, algorithm='HS256'),
+        'subject_token': encode_ticket(claims),
     }
     return validator
 
@@ -1294,7 +1327,7 @@ REVOCATION_BITSTRING = bytes([0b00100000, 0b00000001])
     ],
 )
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_ticket_revocation_status(mock_get, index, urlsafe, expected_revoked):
     mock_get.return_value = make_status_list_response(REVOCATION_BITSTRING, urlsafe=urlsafe)
     validator = make_ticket_validator({'url': REVOCATION_URL, 'index': index})
@@ -1315,7 +1348,7 @@ def test_validate_request_params_ticket_revocation_status(mock_get, index, urlsa
 
 
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_ticket_without_revocation_skips_check(mock_get):
     validator = make_ticket_validator(None)
     assert validator.validate_request_params() is None
@@ -1335,7 +1368,7 @@ def test_validate_request_params_ticket_without_revocation_skips_check(mock_get)
     ],
 )
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_invalid_revocation_claim(mock_get, revocation):
     with pytest.raises(InvalidRequestError) as exc_info:
         make_ticket_validator(revocation).validate_request_params()
@@ -1343,7 +1376,7 @@ def test_validate_request_params_invalid_revocation_claim(mock_get, revocation):
     mock_get.assert_not_called()
 
 
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_malformed_subject_token():
     validator = make_validator(SmartPermissionTicketTokenRequestValidator)
     validator.request.POST = {
@@ -1352,7 +1385,7 @@ def test_validate_request_params_malformed_subject_token():
     }
     with pytest.raises(InvalidRequestError) as exc_info:
         validator.validate_request_params()
-    assert 'subject_token is malformed' in str(exc_info.value)
+    assert TICKET_VERIFICATION_FAILED_ERROR in str(exc_info.value)
 
 
 def _status_list_with_raw_content(content: bytes) -> MagicMock:
@@ -1384,7 +1417,7 @@ def _status_list_with_body_read_error() -> MagicMock:
     ],
 )
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_revocation_check_fails_closed(mock_get, side_effect, return_value):
     mock_get.side_effect = side_effect
     mock_get.return_value = return_value
@@ -1397,7 +1430,7 @@ def test_validate_request_params_revocation_check_fails_closed(mock_get, side_ef
 
 @patch('apps.dot_ext.validators.TICKET_REVOCATION_MAX_BITSTRING_BYTES', 4)
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_revocation_bitstring_too_large(mock_get):
     mock_get.return_value = make_status_list_response(bytes(64))
     validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 0})
@@ -1430,7 +1463,7 @@ PAST_REFRESH_UNTIL = int(datetime.datetime(2000, 1, 1, tzinfo=timezone.utc).time
     ],
 )
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_ticket_continuation(
     mock_get, continuation, expected_issue_refresh_token, expected_refresh_until
 ):
@@ -1443,7 +1476,7 @@ def test_validate_request_params_ticket_continuation(
 
 
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_continuation_requires_revocation(mock_get):
     validator = make_ticket_validator(None, {'refresh_until': FUTURE_REFRESH_UNTIL})
 
@@ -1465,7 +1498,7 @@ def test_validate_request_params_continuation_requires_revocation(mock_get):
     ],
 )
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_invalid_continuation_claim(mock_get, continuation):
     validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 0}, continuation)
 
@@ -1477,7 +1510,7 @@ def test_validate_request_params_invalid_continuation_claim(mock_get, continuati
 
 
 @patch('apps.dot_ext.validators.requests.get')
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_revoked_ticket_with_continuation_rejected(mock_get):
     mock_get.return_value = make_status_list_response(REVOCATION_BITSTRING)
     # Index 2 is revoked in REVOCATION_BITSTRING
@@ -1488,36 +1521,22 @@ def test_validate_request_params_revoked_ticket_with_continuation_rejected(mock_
     assert TICKET_REVOKED_ERROR in str(exc_info.value)
 
 
-TICKET_RSA_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-
 def make_signed_ticket_validator(
     claims: dict, signing_key=TICKET_RSA_KEY
 ) -> SmartPermissionTicketTokenRequestValidator:
-    """Builds a validator whose subject_token is an RS384 ticket, as presented when verification is enabled."""
-    now = int(datetime.datetime.now(timezone.utc).timestamp())
-    ticket_claims = {'sub': 'pat-user', 'aud': 'https://hte.cms.gov/aligned-networks', 'iat': now}
-    ticket_claims.update({'exp': now + 300, 'jti': 'ticket-jti', **claims})
-    # A claim set to None is omitted from the ticket
-    ticket_claims = {k: v for k, v in ticket_claims.items() if v is not None}
     validator = make_validator(SmartPermissionTicketTokenRequestValidator)
-    validator.app.jwks_uri = 'https://client.example.org/.well-known/jwks.json'
     validator.request.POST = {
         **VALID_POST_DATA[SmartPermissionTicketTokenRequestValidator],
-        'subject_token': jwt.encode(ticket_claims, signing_key, algorithm='RS384', headers={'kid': 'ticket-kid'}),
+        'subject_token': encode_ticket(claims, signing_key),
     }
     return validator
 
 
-@override_switch('smart_permission_ticket_validation', active=True)
-@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
-@pytest.mark.django_db
-def test_validate_request_params_verifies_ticket_signature(mock_get_signing_key):
-    mock_get_signing_key.return_value = TICKET_RSA_KEY.public_key()
+def test_validate_request_params_verifies_ticket_signature(verified_tickets):
     validator = make_signed_ticket_validator(TICKET_BASE_CLAIMS)
 
     assert validator.validate_request_params() is None
-    assert mock_get_signing_key.call_args.args[1] == validator.app.jwks_uri
+    assert verified_tickets.call_args.args[1] == TICKET_JWKS_URI
 
 
 @pytest.mark.parametrize(
@@ -1531,30 +1550,43 @@ def test_validate_request_params_verifies_ticket_signature(mock_get_signing_key)
         ({**TICKET_BASE_CLAIMS, 'jti': None}, TICKET_RSA_KEY),
     ],
 )
-@override_switch('smart_permission_ticket_validation', active=True)
 @patch('apps.dot_ext.validators.requests.get')
-@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
-@pytest.mark.django_db
-def test_validate_request_params_rejects_unverified_ticket(mock_get_signing_key, mock_get, claims, signing_key):
-    mock_get_signing_key.return_value = TICKET_RSA_KEY.public_key()
+@pytest.mark.usefixtures('verified_tickets')
+def test_validate_request_params_rejects_unverified_ticket(mock_get, claims, signing_key):
     validator = make_signed_ticket_validator({**claims, 'revocation': {'url': REVOCATION_URL, 'index': 0}}, signing_key)
 
     with pytest.raises(InvalidRequestError) as exc_info:
         validator.validate_request_params()
-    assert 'subject_token could not be verified' in str(exc_info.value)
+    assert TICKET_VERIFICATION_FAILED_ERROR in str(exc_info.value)
     # The status list is never fetched for an unverified ticket
     mock_get.assert_not_called()
 
 
-@override_switch('smart_permission_ticket_validation', active=True)
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_ticket_requires_app_jwks_uri():
     validator = make_signed_ticket_validator(TICKET_BASE_CLAIMS)
     validator.app.jwks_uri = None
 
     with pytest.raises(InvalidRequestError) as exc_info:
         validator.validate_request_params()
-    assert 'subject_token could not be verified' in str(exc_info.value)
+    assert TICKET_VERIFICATION_FAILED_ERROR in str(exc_info.value)
+
+
+@patch('apps.dot_ext.validators.requests.get')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+@pytest.mark.django_db
+def test_validate_request_params_rejects_ticket_when_verification_disabled(mock_get_signing_key, mock_get):
+    """Fails closed: with smart_permission_ticket_validation off, even a correctly signed ticket is rejected
+    without fetching the signing key or the status list."""
+    mock_get_signing_key.return_value = TICKET_RSA_KEY.public_key()
+    validator = make_ticket_validator({'url': REVOCATION_URL, 'index': 0}, {'refresh_until': None})
+
+    with pytest.raises(InvalidRequestError) as exc_info:
+        validator.validate_request_params()
+    assert TICKET_VERIFICATION_FAILED_ERROR in str(exc_info.value)
+    assert validator.issue_refresh_token is False
+    mock_get_signing_key.assert_not_called()
+    mock_get.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1571,7 +1603,7 @@ def test_validate_request_params_ticket_requires_app_jwks_uri():
         (None, 'patient/ExplanationOfBenefit.rs', False),
     ],
 )
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_ticket_smart_scopes(smart_scopes, requested_scope, permitted):
     claims = copy.deepcopy(TICKET_BASE_CLAIMS)
     claims['smart_scopes'] = smart_scopes
@@ -1579,7 +1611,7 @@ def test_validate_request_params_ticket_smart_scopes(smart_scopes, requested_sco
     validator.request.POST = {
         **VALID_POST_DATA[SmartPermissionTicketTokenRequestValidator],
         'scope': requested_scope,
-        'subject_token': jwt.encode(claims, TICKET_SIGNING_SECRET, algorithm='HS256'),
+        'subject_token': encode_ticket(claims),
     }
 
     if permitted:
@@ -1604,14 +1636,14 @@ def test_validate_request_params_ticket_smart_scopes(smart_scopes, requested_sco
         (None, None),
     ],
 )
-@pytest.mark.django_db
+@pytest.mark.usefixtures('verified_tickets')
 def test_validate_request_params_ticket_patient_mbi(identifiers, expected_mbi):
     claims = copy.deepcopy(TICKET_BASE_CLAIMS)
     claims['subject']['patient']['identifier'] = identifiers
     validator = make_validator(SmartPermissionTicketTokenRequestValidator)
     validator.request.POST = {
         **VALID_POST_DATA[SmartPermissionTicketTokenRequestValidator],
-        'subject_token': jwt.encode(claims, TICKET_SIGNING_SECRET, algorithm='HS256'),
+        'subject_token': encode_ticket(claims),
     }
 
     if expected_mbi:

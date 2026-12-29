@@ -589,6 +589,7 @@ TICKET_CONTINUATION_INVALID_ERROR = 'subject_token continuation claim is invalid
 TICKET_CONTINUATION_WITHOUT_REVOCATION_ERROR = 'subject_token continuation claim requires a revocation claim'
 REFRESH_UNTIL_EXCEEDED_ERROR = 'Refresh token is no longer valid; ticket continuation has ended'
 TICKET_SCOPE_NOT_PERMITTED_ERROR = 'Requested scope is not permitted by the subject_token smart_scopes claim'
+TICKET_VERIFICATION_FAILED_ERROR = 'subject_token could not be verified'
 TICKET_PATIENT_MBI_MISSING_ERROR = 'subject_token subject.patient must carry a valid MBI identifier'
 TICKET_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'exp', 'iat', 'jti']
 # Medicare Beneficiary Identifier: 11 alphanumeric characters once dashes are removed
