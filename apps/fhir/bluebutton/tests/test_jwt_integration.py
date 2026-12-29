@@ -68,7 +68,6 @@ CLEAR_CLIENT_SECRET = os.getenv('CLEAR_CLIENT_SECRET')
 # The key id advertised in the testclient's self-hosted JWKS and stamped on the
 # client_assertion header.
 TEST_APP_KID = 'local-jwks-rs384'
-TEST_APP_THUMBPRINT = None
 
 # Convert the raw string to a boolean for easier use in the test
 is_client_enabled = ENABLE_CLIENT.lower() == 'true'
@@ -1009,6 +1008,10 @@ def test_smart_permission_ticket_integration_test_failures(
 def test_smart_permission_ticket_integration_invalid_footprint(
     basic_user, create_capability, create_application, client, caplog
 ):
+    """
+    Test integration of smart permission ticket validation with an invalid footprint.
+    Ensures that the request fails when the presenter_binding jkt does not match the client assertion thumbprint.
+    """
     caplog.set_level(logging.WARNING)
     with override_switch('enable_smart_permission_ticket', active=True):
         client_id = TEST_APP_CLIENT_ID
@@ -1069,6 +1072,11 @@ def test_smart_permission_ticket_integration_invalid_footprint(
 def test_smart_permission_ticket_integration_invalid_scopes(
     basic_user, create_capability, create_application, client, caplog
 ):
+    """
+    Test integration of smart permission ticket validation with invalid scopes.
+    Ensures that the request fails when the requested scope is not a subset of
+    the smart scopes in the subject token.
+    """
     caplog.set_level(logging.WARNING)
     with override_switch('enable_smart_permission_ticket', active=True):
         client_id = TEST_APP_CLIENT_ID
@@ -1137,6 +1145,11 @@ def test_smart_permission_ticket_integration_invalid_scopes(
 def test_smart_permission_ticket_validation_integration_successful(
     switch_activated, basic_user, create_capability, create_application, client, caplog
 ):
+    """
+    Test successful integration of smart permission ticket validation.
+    Checking for only one log in the response which means the validation
+    passed successfully (until we can get an access token in future stories).
+    """
     caplog.set_level(logging.WARNING)
     with override_switch('enable_smart_permission_ticket', active=True):
         with override_switch('smart_permission_ticket_validation', active=switch_activated):
@@ -1193,6 +1206,5 @@ def test_smart_permission_ticket_validation_integration_successful(
                 content_type='application/x-www-form-urlencoded',
             )
             # Typically, we expect two log records: one for the smart permission ticket warning
-            # and another one for the request error. Since we have the waffle switch not activated,
-            # we only expect the request error alone.
+            # and another one for the request error. We only expect the request error alone.
             assert len(caplog.records) == 1

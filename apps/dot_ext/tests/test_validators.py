@@ -71,9 +71,6 @@ CLIENT_ASSERTION_PAYLOAD = {
     'jti': 'payload',
     'exp': datetime.datetime.now(timezone.utc).timestamp(),
 }
-WITH_IAT = {
-    'iat': datetime.datetime.now(timezone.utc).timestamp(),
-}
 
 EXTENSIONS_PAYLOAD = {
     'extensions': {
@@ -156,6 +153,17 @@ GRANT_TYPE_MAP = {
 
 
 def build_subject_token_jwt(private_key, header_overrides=None, payload_overrides=None, remove_claims=None):
+    """Build a subject token JWT with optional header and payload overrides, and claims removal.
+
+    Args:
+        private_key (str): The private key to sign the JWT.
+        header_overrides (dict, optional): Header fields to override.
+        payload_overrides (dict, optional): Payload fields to override.
+        remove_claims (list, optional): List of claims to remove from the payload.
+
+    Returns:
+        str: The encoded JWT.
+    """
     headers = {'typ': 'JWT', 'alg': 'RS384', 'kid': 'local-jwks-rs384'}
     if header_overrides:
         headers.update(header_overrides)
@@ -188,6 +196,18 @@ def build_subject_token_jwt(private_key, header_overrides=None, payload_override
 def build_client_assertion_jwt(
     private_key, header_overrides=None, payload_overrides=None, remove_claims=None, validator_class=None
 ):
+    """Build a client assertion JWT with optional header and payload overrides, claims removal, and validator-specific extensions.
+
+    Args:
+        private_key (str): The private key to sign the JWT.
+        header_overrides (dict, optional): Header fields to override.
+        payload_overrides (dict, optional): Payload fields to override.
+        remove_claims (list, optional): List of claims to remove from the payload.
+        validator_class (type, optional): The validator class to determine if extensions should be included.
+
+    Returns:
+        str: The encoded JWT.
+    """
     headers = {'typ': 'JWT', 'alg': 'RS384', 'kid': 'local-jwks-rs384'}
     if header_overrides:
         headers.update(header_overrides)
@@ -211,7 +231,15 @@ def build_client_assertion_jwt(
 
 
 def make_validator(validator_class):
-    """Helper function for tests to help make a validator instance with default data"""
+    """
+    Helper function for tests to help make a validator instance with default data.
+
+    Args:
+        validator_class (type): The validator class to instantiate.
+
+    Returns:
+        object: An instance of the specified validator class with default data.
+    """
     defaults = {
         'app': SimpleNamespace(
             id=1,
@@ -244,6 +272,11 @@ def create_mock_pyjwk(kid: str, kty: str, fake_key: str) -> MagicMock:
 
 
 def rsa_keys():
+    """Generate a new RSA private key and its corresponding public key in PEM format.
+
+    Returns:
+        tuple: A tuple containing the private key object and the public key PEM bytes.
+    """
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public_pem = private_key.public_key().public_bytes(
         encoding=serialization.Encoding.PEM,

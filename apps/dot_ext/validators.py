@@ -335,8 +335,7 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
 
     def _decode_and_validate_client_assertion(self, client_assertion: str, jwks_uri: str) -> dict:
         """
-        Validates and decodes a client assertion JWT token using the provided JWKS client. Used in client_credentials flow for CAN tokens
-        and asymmetric auth flow.
+        Validates and decodes a subject JWT token using the provided JWKS client.
 
         Args:
             client_assertion (str): The JWT token/client assertion to validate and decode.
@@ -950,8 +949,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
 
     def _decode_and_validate_subject_token(self, subject_token: str, jwks_uri: str) -> dict:
         """
-        Validates and decodes a client assertion JWT token using the provided JWKS client. Used in client_credentials flow for CAN tokens
-        and asymmetric auth flow.
+        Validates and decodes a subject JWT token using the provided JWKS client.
 
         Args:
             subject_token (str): The JWT subject token to validate and decode.
