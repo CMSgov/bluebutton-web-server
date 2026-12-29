@@ -45,5 +45,12 @@ class CoverageEligibilityRequestView(APIView):
     def post(self, request, *args, **kwargs):
         return Response(status=HTTPStatus.OK)
 
+    def build_x12_270_request() -> str:
+        # Retrieve datetime.now()
+        # Retrieve control sequence
+        # Build request using those
+        # datetime_of_request = datetime.now()
+        pass
+
     def get_full_path(self):
         return '/v3/fhir/CoverageEligibilityRequest/$submit'

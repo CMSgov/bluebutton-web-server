@@ -1,3 +1,4 @@
+import itertools
 import logging
 import os
 import uuid
@@ -21,18 +22,25 @@ from apps.constants import FHIR_RES_TYPE_PATIENT, HHS_SERVER_LOGNAME_FMT, OPERAT
 from apps.dot_ext.utils import get_api_version_number_from_url, tkn_checksum
 from apps.fhir.bluebutton.models import Crosswalk, Fhir_Response
 from apps.fhir.constants import (
+    BHT01,
+    BHT02,
     BUNDLE_RESOURCE_TYPE,
     FHIR_PARAM_FORMAT,
+    GE01_IEA01,
     ISA_13_SEQUENCE_NAME,
     ISA_15,
     MBI_URL,
     REQUEST_EOB_KEEP_ALIVE,
+    ST_SE_02,
+    X12_VERSION,
 )
 from apps.fhir.server.settings import fhir_settings
 from apps.versions import Versions
 from apps.wellknown.views import base_issuer, build_endpoint_info
 
 logger = logging.getLogger(HHS_SERVER_LOGNAME_FMT.format(__name__))
+# Counter for unit tests for generating the ISA 13 portion of x12 270 request
+SQLITE_ISA_13_SEQUENCE = itertools.count(1)
 
 
 class ValidateSearchParams(NamedTuple):
@@ -1039,7 +1047,7 @@ def _extract_patient_from_response(response_data: dict) -> dict:
     return entry
 
 
-def _get_next_isa_control_number() -> int:
+def get_next_isa_control_number() -> int:
     """_summary_
 
     Returns:
@@ -1048,18 +1056,28 @@ def _get_next_isa_control_number() -> int:
     # TODO: Will this be acceptable? Do we need to make chagnes to our DB settings in base_ec2/base_local.py
     # to ensure connections are managed appropriately?
     # Should we convert to string here or after retrieving?
-    with connection.cursor() as cur:
-        cur.execute(f'SELECT nextval({ISA_13_SEQUENCE_NAME})')
-        control_num = cur.fetchone()[0]
+    if connection.vendor == 'postgresql':
+        with connection.cursor() as cur:
+            cur.execute(f'SELECT nextval({ISA_13_SEQUENCE_NAME})')
+            control_num = cur.fetchone()[0]
+    else:
+        control_num = next(SQLITE_ISA_13_SEQUENCE)
+
     return control_num
 
 
-def build_isa_segment_of_x12_270_request() -> str:
-    """Construct the ISA segment of the x12 270 request for HETS.
-    The entire segment must be eactly 106 characters and end in a ~. The submitter_id must be exactly 15 characters,
-    we include the ISA_15 value, which is T for test and P for production. Part of the segment also includes a ISA_13
-    value, which must be unique for each request and is pulled from a DB sequence, hets_isa_control_seq. For more
-    details on how this part of the request is structured, review the HETS connectivity guide.
+def build_isa_segment(control_num: int, datetime_of_request: datetime) -> str:
+    """Construct the ISA segment of the x12 270 request for HETS. The segment 'Opens the interchange', see HETS
+    connectivity guide for more details. The entire segment must be eactly 106 characters and end in a ~. The
+    submitter_id must be exactly 15 characters, we include the ISA_15 value, which is T for test and P for production.
+    Part of the segment also includes a ISA_13 value, which must be unique for each request and is pulled from a DB
+    sequence, hets_isa_control_seq.
+
+    Parameters:
+        control_num (int): The ISA 13 control number, must be unique for each request and is used in different
+        segments of x12 270 request
+        datetime_of_request (datetime): The datetime.now() of the request, passed in as a parameter
+        so all the different segment constructors have the same value
 
     Returns:
         str: The ISA segment of the x12 270 request
@@ -1072,39 +1090,220 @@ def build_isa_segment_of_x12_270_request() -> str:
     cms_portion = 'CMS'.ljust(15)
 
     # Must be in YYMMDD format
-    request_date = datetime.now().strftime('%y%m%d')
+    request_date = datetime_of_request.strftime('%y%m%d')
     # Must be in HHMM format
-    request_time = datetime.now().strftime('%H%M')
+    request_time = datetime_of_request.strftime('%H%M')
 
-    control_num = _get_next_isa_control_number()
     # TODO: Make 9 a constant
-    control_num = str(control_num).rjust(9)
+    control_num = str(control_num).rjust(9, '0')
 
     isa_fields = [
+        # Starts the interchange envelope
         'ISA',
-        # Authorization information qualifier
+        # ISA01 - Authorization information qualifier
         '00',
+        # ISA02 - Authorization info, unused but spaces are required
         ' ' * 10,
-        # Security information qualifier
+        # ISA03 - Security information qualifier
         '00',
+        # ISA04 - Security information, unused but spaces are required
         ' ' * 10,
-        # Sender ID qualifier
+        # ISA05 - Sender ID qualifier
         'ZZ',
+        # ISA06 - Sender ID, padded to length of 15
         submitter_id,
-        # Receiver ID qualifier
+        # ISA07 - Receiver ID qualifier
         'ZZ',
+        # ISA08 - Receiver ID, CMS padded to length of 15
         cms_portion,
+        # ISA09 - Request date as YYMMDD
         request_date,
+        # ISA10 - Request time as HHMM
         request_time,
-        # Repetition separator
+        # ISA11 - Repetition separator
         '^',
-        # Interchange versio, this means X12 5010
+        # ISA12 - Interchange version, this means X12 5010
         '00501',
-        # Interchange control number, comes from DB sequence, must be unique for each request, and
+        # ISA13 - Interchange control number, comes from DB sequence, must be unique for each request, and
         # have length == 9
         control_num,
+        # ISA14 - Acknowledgement requested
         '1',
+        # ISA15 - Usage indicator
         ISA_15,
+        # ISA16 - component separator. Must be 105th character of string
+        '|',
     ]
+
+    # Join the different fields separated by an *, and ensure the 106th character is ~
     isa_segment = '*'.join(isa_fields) + '~'
     return isa_segment
+
+
+def build_gs_segment(control_num: int, datetime_of_request: datetime) -> str:
+    """Construct the GS segment of the request. The role of this segment is to 'Open the functional group'.
+    See the HETS connectivity guide for more details.
+
+    Args:
+        control_num (int): The ISA 13 control number, must be unique for each request and is used in different
+        segments of x12 270 request
+        datetime_of_request (datetime): The datetime.now() of the request, passed in as a parameter
+        so all the different segment constructors have the same value
+
+    Returns:
+        str: The GS segment of the x12 270 request
+    """
+    request_date = datetime_of_request.strftime('%Y%m%d')
+    request_time = datetime_of_request.strftime('%H%M%S')
+    gs_fields = [
+        # Opening portion of the GS segment
+        'GS'
+        # GS01 - Functional identifier code
+        # TODO: make constant
+        'HS',
+        # GS02 - Submitter ID, no padding needed in this segment
+        settings.HETS_SUBMITTER_ID,
+        # GS03 - HETS receiver code, no padding needed in this segment
+        'CMS',
+        # GS04 - Request date as CCYYMMDD
+        request_date,
+        # GS05 - Request time as HHMMSS
+        request_time,
+        # GS06 - Sequence control num as string, no padding needed in this segment
+        str(control_num),
+        # GS07 - Responsible agency code, X means ASC X12
+        'X',
+        # GS08 - Implementation guide version for the 270/271
+        X12_VERSION,
+    ]
+    gs_segment = '*'.join(gs_fields) + '~'
+    return gs_segment
+
+
+def build_st_segment() -> str:
+    """Construct the ST segment of the x12 270 request. No dynamic values are needed for this segment
+    of the request.
+
+    Returns:
+        str: The ST segment of the x12 270 request
+    """
+
+    st_fields = [
+        # Opens the transaction set, there is a matching SE segment in the request that closes it
+        'ST',
+        # ST01 - Transaction set identifier code
+        # TODO: make constant
+        '270',
+        # ST02 - Transaction set control number, must have a length of 9 and match SE02
+        ST_SE_02,
+        # ST03 - Implementation convention reference. Same version as GS08
+        X12_VERSION,
+    ]
+    st_segment = '*'.join(st_fields) + '~'
+    return st_segment
+
+
+def build_se_segment(number_of_segments_in_request: int) -> str:
+    """Construct the SE segment of the x12 270 request.
+
+    Args:
+        number_of_segments_in_request (int): The number of segments included in the x12 270 request,
+        including the SE segment
+
+    Returns:
+        str: The SE segment of the x12 270 request
+    """
+    se_fields = [
+        # SE closes the transaction that the ST segment opens
+        'SE',
+        # SE01 - The total number of segments from ST through SE, including the SE segment
+        str(number_of_segments_in_request),
+        # SE02 - Transaction set control number, must match ST02
+        ST_SE_02,
+    ]
+    se_segment = '*'.join(se_fields) + '~'
+    return se_segment
+
+
+def build_bht_segment(control_num: int, datetime_of_request: datetime) -> str:
+    """Construct the BHT segment of the x12 270 request
+
+    Args:
+        control_num (int): The ISA 13 control number, must be unique for each request and is used in different
+        segments of x12 270 request
+        datetime_of_request (datetime): The datetime.now() of the request, passed in as a parameter
+        so all the different segment constructors have the same value
+
+    Returns:
+        str: The BHT segment of the x12 270 request
+    """
+    # TODO: Make 9 a constant
+    control_num = str(control_num).rjust(9, '0')
+    request_date = datetime_of_request.strftime('%Y%m%d')
+    request_time = datetime_of_request.strftime('%H%M%S')
+
+    bht_fields = [
+        # BHT indicates the beginning of the hierachal transaction, and is the first segment inside the
+        # transaction set
+        'BHT',
+        # BHT01 - Hierarchical structure code, means information source, information receiver, subscriber
+        BHT01,
+        # BHT02 - Transaction set purpose code, 13 means request
+        BHT02,
+        # BHT03 - Submitter transaction identifier
+        # TODO: using the ISA13 control number as that will be unique for each request, could be a different value though
+        control_num,
+        # BHT04 - Request date, as CCYYMMDD
+        request_date,
+        # BHT05 - Request time, as HHMMSS
+        request_time,
+    ]
+    bht_segment = '*'.join(bht_fields) + '~'
+    return bht_segment
+
+
+def build_ge_segment(control_num: int) -> str:
+    """Construct the GE segment of the x12 270 request.
+
+    Args:
+        control_num (int): The ISA 13 control number, must be unique for each request and is used in different
+        segments of x12 270 request
+
+    Returns:
+        str: The GE segment of the x12 270 request
+    """
+    ge_fields = [
+        # GE closes the functional group that the GS segment opened
+        'GE',
+        # GE01 - Number of transaction sets in the group. It's a constant as each group holds one 270 request
+        GE01_IEA01,
+        # GE02 - Group control number, comes from the DB sequence and must match GS06. No padding.
+        str(control_num),
+    ]
+    ge_segment = '*'.join(ge_fields) + '~'
+    return ge_segment
+
+
+def build_iea_segment(control_num: int) -> str:
+    """Construct the IEA segment of the x12 270 request
+
+    Args:
+        control_num (int): The ISA 13 control number, must be unique for each request and is used in different
+        segments of x12 270 request
+
+    Returns:
+        str: The IEA segment of the x12 270 request
+    """
+
+    control_num = str(control_num).rjust(9, '0')
+    iea_fields = [
+        # IEA closes the interchange that ISA opened
+        'IEA',
+        # IEA01 - Number of functional groups in the interchange, constant because each interchange holds one
+        # GS/GE group
+        GE01_IEA01,
+        # IEA02 - Interchange control number, must match ISA13. Control num 0 padded to 9 digits
+        control_num,
+    ]
+    iea_segment = '*'.join(iea_fields) + '~'
+    return iea_segment
