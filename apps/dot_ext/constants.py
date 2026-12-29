@@ -76,7 +76,15 @@ SUPPORTED_VERSION_TEST_CASES = [
     {'url_path': '/v3/fhir/Coverage/', 'expected': 3},
     {'url_path': '/v3/fhir/Coverage/v2/', 'expected': 3},
 ]
-
+JWK_TEST_CASE = {
+    'kty': 'RSA',
+    'key_ops': ['verify'],
+    'n': 'zPDAILp8zA3D88iauqQqCDPb8K2OznmZOrJSi8xmQNEOZb18_2sZnyPUZhwj_QwmFsOJQXvmiO3CAGX-kvNKOaVkb-CwLXgMS22eNLS2Plev1AM_LhJH-ac9c1lXoGmW1BMxPYL7X9lJVKFeOm_E1V1gmHQE3wXCF534pK_EowngOQ0-8W7z50D2F6JjFs-3LK5m7ei2nJYCvHJv7i6SYoLbS84f6oyNF5NCAI9rUzXHNCxFo5m7X9Sck8JC9kBnLR63E2-QcgCPEatnWLwcvXWNy-QIRWBcU1oG8VnR7xHdYWTqIZD4puKttY5Y6CJQdPzpF1fR5Z-8CXPFNV9gyQ',
+    'e': 'AQAB',
+    'kid': 'registered-kid',
+    'alg': 'RS256',
+    'use': 'sig',
+}
 TARGET_TABLE_COPY = 'dot_ext_authflowuuidcopy'
 TARGET_TABLE = 'dot_ext_authflowuuid'
 

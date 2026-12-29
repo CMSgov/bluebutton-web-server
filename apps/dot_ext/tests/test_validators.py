@@ -42,6 +42,7 @@ from apps.dot_ext.constants import (
     CLIENT_CREDENTIALS_TYPE,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
+    JWK_TEST_CASE,
     JWT_REQUIRED_PARAMS,
     RESOURCE_SERVER_AUD_TYPE,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
@@ -1680,15 +1681,10 @@ def test_calculate_thumbprint_successful(mock_smart_permission_ticket_get_signin
 @patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 def test_calculate_thumbprint_unsuccessful(mock_smart_permission_ticket_get_signing_key, kty, alg, expected_message):
     """Test correct behavior for thumbprint calculation"""
-    jwk_constant = {
-        'kty': kty,
-        'key_ops': ['verify'],
-        'n': 'zPDAILp8zA3D88iauqQqCDPb8K2OznmZOrJSi8xmQNEOZb18_2sZnyPUZhwj_QwmFsOJQXvmiO3CAGX-kvNKOaVkb-CwLXgMS22eNLS2Plev1AM_LhJH-ac9c1lXoGmW1BMxPYL7X9lJVKFeOm_E1V1gmHQE3wXCF534pK_EowngOQ0-8W7z50D2F6JjFs-3LK5m7ei2nJYCvHJv7i6SYoLbS84f6oyNF5NCAI9rUzXHNCxFo5m7X9Sck8JC9kBnLR63E2-QcgCPEatnWLwcvXWNy-QIRWBcU1oG8VnR7xHdYWTqIZD4puKttY5Y6CJQdPzpF1fR5Z-8CXPFNV9gyQ',
-        'e': 'AQAB',
-        'kid': 'registered-kid',
-        'alg': alg,
-        'use': 'sig',
-    }
+    jwk_constant = JWK_TEST_CASE
+    jwk_constant['kty'] = kty
+    jwk_constant['alg'] = alg
+
     validator = make_validator(SmartPermissionTicketJWTValidator)
     mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
     with pytest.raises(InvalidKeyError) as exc_info:
