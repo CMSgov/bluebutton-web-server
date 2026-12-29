@@ -979,7 +979,14 @@ class TokenView(DotTokenView):
                         request=request, app=app, grant_type=grant_type
                     )
 
-                    # Check for required params for smart permission ticket
+                    # Only support v3 calls or calls having supported types. Checked first so that ticket
+                    # verification (JWKS and status list fetches) only runs for permitted calls.
+                    call_allowed_result = smart_perm_ticket_token_req_validator.check_if_call_is_allowed(version)
+                    if call_allowed_result:
+                        return call_allowed_result
+
+                    # Check for required params, then verify the ticket and its scope, patient, continuation
+                    # and revocation claims
                     request_validation_result = smart_perm_ticket_token_req_validator.validate_request_params()
                     if request_validation_result:
                         return request_validation_result
@@ -987,10 +994,6 @@ class TokenView(DotTokenView):
                     revocation_index = smart_perm_ticket_token_req_validator.revocation_index
                     refresh_until = smart_perm_ticket_token_req_validator.refresh_until
                     issue_ticket_refresh_token = smart_perm_ticket_token_req_validator.issue_refresh_token
-                    # Only support v3 calls or calls having supported types
-                    call_allowed_result = smart_perm_ticket_token_req_validator.check_if_call_is_allowed(version)
-                    if call_allowed_result:
-                        return call_allowed_result
                     try:
                         smart_perm_ticket_jwt_validator = SmartPermissionTicketJWTValidator(
                             request=request, app=app, grant_type=grant_type
