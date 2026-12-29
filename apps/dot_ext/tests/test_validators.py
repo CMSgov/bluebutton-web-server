@@ -155,7 +155,7 @@ GRANT_TYPE_MAP = {
 
 
 def build_subject_token_jwt(private_key, header_overrides=None, payload_overrides=None, remove_claims=None):
-    headers = {'typ': 'JWT', 'alg': 'RS256', 'kid': 'key-1'}
+    headers = {'typ': 'JWT', 'alg': 'RS384', 'kid': 'local-jwks-rs384'}
     if header_overrides:
         headers.update(header_overrides)
 
@@ -181,13 +181,13 @@ def build_subject_token_jwt(private_key, header_overrides=None, payload_override
         for claim in remove_claims:
             payload.pop(claim, None)
 
-    return jwt.encode(payload, private_key, algorithm='RS256', headers=headers)
+    return jwt.encode(payload, private_key, algorithm='RS384', headers=headers)
 
 
 def build_client_assertion_jwt(
     private_key, header_overrides=None, payload_overrides=None, remove_claims=None, validator_class=None
 ):
-    headers = {'typ': 'JWT', 'alg': 'RS256', 'kid': 'key-1'}
+    headers = {'typ': 'JWT', 'alg': 'RS384', 'kid': 'local-jwks-rs384'}
     if header_overrides:
         headers.update(header_overrides)
 
@@ -206,7 +206,7 @@ def build_client_assertion_jwt(
         for claim in remove_claims:
             payload.pop(claim, None)
 
-    return jwt.encode(payload, private_key, algorithm='RS256', headers=headers)
+    return jwt.encode(payload, private_key, algorithm='RS384', headers=headers)
 
 
 def make_validator(validator_class):
