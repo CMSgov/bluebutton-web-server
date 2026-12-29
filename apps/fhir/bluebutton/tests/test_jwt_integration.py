@@ -1035,11 +1035,15 @@ def test_smart_permission_ticket_mints_access_token(
 ):
     """A verified ticket for a beneficiary with a crosswalk is exchanged for an access token whose extension
     stores the ticket's revocation pointer and refresh_until; a refresh token is only issued with continuation."""
-    private_key = serialization.load_pem_private_key(get_test_private_key(), password=None)
+    # get_test_private_key returns a str when JWKS_PRIVATE_KEY_PEM_RSA is set, and bytes otherwise
+    private_key_pem = get_test_private_key()
+    if isinstance(private_key_pem, str):
+        private_key_pem = private_key_pem.encode()
+    private_key = serialization.load_pem_private_key(private_key_pem, password=None)
     mock_get_signing_key.return_value = private_key.public_key()
     mock_status_list_get.return_value = build_status_list_response()
 
-    user = basic_user(mbi='1EG4TE5MK73')
+    user = basic_user(mbi='1SA0A00AA00')
     eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
     application = create_application(
         name='ticket-app',
@@ -1064,7 +1068,7 @@ def test_smart_permission_ticket_mints_access_token(
         'subject': {
             'patient': {
                 'resourceType': 'Patient',
-                'identifier': [{'system': 'http://hl7.org/fhir/sid/us-mbi', 'value': '1EG4-TE5-MK73'}],
+                'identifier': [{'system': 'http://hl7.org/fhir/sid/us-mbi', 'value': '1SA0-A00-AA00'}],
             }
         },
         'smart_scopes': ['patient/*.rs'],
