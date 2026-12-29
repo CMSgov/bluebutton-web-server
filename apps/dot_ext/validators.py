@@ -923,7 +923,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary.
 
         Args:
-            jwk (dict): The JSON Web Key dictionary to calculate the thumbprint for.
+            signing_key : The signing key already calculated
 
         Returns:
             str: The calculated JWK thumbprint as a base64url-encoded string.

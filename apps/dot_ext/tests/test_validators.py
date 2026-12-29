@@ -19,6 +19,7 @@ from django.test import TestCase
 from django.urls import reverse
 from freezegun import freeze_time
 from jwt.algorithms import RSAAlgorithm
+from jwt.exceptions import InvalidKeyError
 from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 from waffle.testutils import override_switch
 
@@ -1626,5 +1627,72 @@ def test_validate_request_params_raises_error(validator_class, overrides, expect
 
     with pytest.raises(InvalidRequestError) as exc_info:
         validator.validate_request_params()
+
+    assert expected_message in str(exc_info.value)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'test_thumbprint',
+    [
+        'hEYID_OqG4LjAa3WE4W864MDJi0xXThwUXnyTqVufgg',
+    ],
+)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_calculate_thumbprint_successful(mock_smart_permission_ticket_get_signing_key, test_thumbprint):
+    """Test correct behavior for thumbprint calculation"""
+    jwk_constant = {
+        'kty': 'RSA',
+        'key_ops': ['verify'],
+        'n': 'zPDAILp8zA3D88iauqQqCDPb8K2OznmZOrJSi8xmQNEOZb18_2sZnyPUZhwj_QwmFsOJQXvmiO3CAGX-kvNKOaVkb-CwLXgMS22eNLS2Plev1AM_LhJH-ac9c1lXoGmW1BMxPYL7X9lJVKFeOm_E1V1gmHQE3wXCF534pK_EowngOQ0-8W7z50D2F6JjFs-3LK5m7ei2nJYCvHJv7i6SYoLbS84f6oyNF5NCAI9rUzXHNCxFo5m7X9Sck8JC9kBnLR63E2-QcgCPEatnWLwcvXWNy-QIRWBcU1oG8VnR7xHdYWTqIZD4puKttY5Y6CJQdPzpF1fR5Z-8CXPFNV9gyQ',
+        'e': 'AQAB',
+        'kid': 'registered-kid',
+        'alg': 'RS256',
+        'use': 'sig',
+    }
+    validator = make_validator(SmartPermissionTicketJWTValidator)
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
+    with patch.object(validator, '_get_signing_key', return_value=jwt.PyJWK.from_dict(jwk_constant)):
+        result_thumbprint = validator._calculate_thumbprint(validator._get_signing_key())
+    assert result_thumbprint == test_thumbprint
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'kty, alg, expected_message',
+    [
+        # No Key type
+        (
+            '',
+            'RS256',
+            'kty is not found',
+        ),
+        # wrong Key type
+        (
+            'aaaaahhh',
+            'RS256',
+            'Not an RSA key',
+        ),
+    ],
+)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_calculate_thumbprint_unsuccessful(mock_smart_permission_ticket_get_signing_key, kty, alg, expected_message):
+    """Test correct behavior for thumbprint calculation"""
+    jwk_constant = {
+        'kty': kty,
+        'key_ops': ['verify'],
+        'n': 'zPDAILp8zA3D88iauqQqCDPb8K2OznmZOrJSi8xmQNEOZb18_2sZnyPUZhwj_QwmFsOJQXvmiO3CAGX-kvNKOaVkb-CwLXgMS22eNLS2Plev1AM_LhJH-ac9c1lXoGmW1BMxPYL7X9lJVKFeOm_E1V1gmHQE3wXCF534pK_EowngOQ0-8W7z50D2F6JjFs-3LK5m7ei2nJYCvHJv7i6SYoLbS84f6oyNF5NCAI9rUzXHNCxFo5m7X9Sck8JC9kBnLR63E2-QcgCPEatnWLwcvXWNy-QIRWBcU1oG8VnR7xHdYWTqIZD4puKttY5Y6CJQdPzpF1fR5Z-8CXPFNV9gyQ',
+        'e': 'AQAB',
+        'kid': 'registered-kid',
+        'alg': alg,
+        'use': 'sig',
+    }
+    validator = make_validator(SmartPermissionTicketJWTValidator)
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
+    with pytest.raises(InvalidKeyError) as exc_info:
+        with patch.object(validator, '_get_signing_key', return_value=jwt.PyJWK.from_dict(jwk_constant)):
+            _ = validator._calculate_thumbprint(validator._get_signing_key())
 
     assert expected_message in str(exc_info.value)
