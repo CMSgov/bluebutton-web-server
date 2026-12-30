@@ -3,7 +3,7 @@ import logging
 import os
 import uuid
 from collections import OrderedDict
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, NamedTuple, Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -26,6 +26,9 @@ from apps.fhir.constants import (
     BHT02,
     BUNDLE_RESOURCE_TYPE,
     DMG01,
+    DPT02_SINGLE_DATE_QUALIFIER,
+    DTP01,
+    DTP02_DATE_RANGE_QUALIFIER,
     FHIR_PARAM_FORMAT,
     GE01_IEA01,
     ISA_13_SEQUENCE_NAME,
@@ -1054,6 +1057,17 @@ def _join_hets_segment_fields(segment_fields: list) -> str:
     return '*'.join(segment_fields) + '~'
 
 
+def parse_fhir_date(fhir_date: str) -> date:
+    if not isinstance(fhir_date, str):
+        raise ValueError('Date must be a string')
+    fhir_date = fhir_date.strip()
+    if len(fhir_date) == 10:
+        return date.fromisoformat(fhir_date)
+    if 'T' in fhir_date:
+        return datetime.fromisoformat(fhir_date.replace('Z', '+00:00')).date()
+    raise ValueError(f'Unsupported date format: {fhir_date}')
+
+
 def get_next_isa_control_number() -> int:
     """_summary_
 
@@ -1406,6 +1420,26 @@ def build_dmg_segment(date_of_birth: datetime.date) -> str:
     return _join_hets_segment_fields(dmg_fields)
 
 
-def build_dtp_segment() -> str:
+def build_dtp_segment(start_date: date, end_date: Optional[date]) -> str:
 
-    pass
+    dtp_02_value = DPT02_SINGLE_DATE_QUALIFIER
+    if end_date:
+        dtp_02_value = DTP02_DATE_RANGE_QUALIFIER
+    # TODO: Could call the function with the formatted date value and DTP02 value instead
+    # of adding logic here
+    dtp_03_value = start_date.strftime('%y%m%d')
+    if end_date:
+        dtp_03_value += '-' + end_date.strftime('%y%m%d')
+
+    dtp_fields = [
+        # Indicate the start of the DTP segment
+        'DTP',
+        # DTP01 - Date qualifier
+        DTP01,
+        # DTP02 - Date format qualifier
+        dtp_02_value,
+        # DTP03 - The date
+        dtp_03_value,
+    ]
+
+    return _join_hets_segment_fields(dtp_fields)

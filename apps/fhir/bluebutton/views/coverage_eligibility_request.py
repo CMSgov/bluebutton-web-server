@@ -14,7 +14,13 @@ from apps.fhir.bluebutton.permissions import (
     ResourcePermission,
     SearchCrosswalkPermission,
 )
-from apps.fhir.bluebutton.utils import build_dmg_segment, build_nm1_segment, build_trn_segment
+from apps.fhir.bluebutton.utils import (
+    build_dmg_segment,
+    build_dtp_segment,
+    build_nm1_segment,
+    build_trn_segment,
+    parse_fhir_date,
+)
 from apps.fhir.constants import (
     HETS_ORG_NAME,
     HL_PAYER,
@@ -59,8 +65,6 @@ class CoverageEligibilityRequestView(APIView):
         return super().initial(request, self.resource_type, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
-        print('REQUEST BODY CHECK: ', request.__dict__)
-
         return Response(status=HTTPStatus.OK)
 
     def retrieve_patient_demographic_data(request_data: Dict[str, Any]):
@@ -76,7 +80,10 @@ class CoverageEligibilityRequestView(APIView):
         # temporary
         return patient_fhir_id
 
-    def build_x12_270_request_body(request_resource_owner: Dict[str, Any], request_crosswalk: Dict[str, Any]):
+    def build_x12_270_request_body(
+        request_data: Dict[str, Any], request_resource_owner: Dict[str, Any], request_crosswalk: Dict[str, Any]
+    ):
+        # TODO: Refactor the parameters that are passed
         # TODO: based on if we have first and last name and DOB, that impacts what search we will do (including DMG or Alternate 2)
         # Add some kind of validation so we don't have to figure that out when building the request
 
@@ -103,9 +110,19 @@ class CoverageEligibilityRequestView(APIView):
         if request_crosswalk.get('date_of_birth'):
             body += build_dmg_segment(request_crosswalk.get('date_of_birth'))
 
-        # TODO: Do we fail CER request if no servicedDate attribute? Or do we just provide the current date?
+        # TODO: Do we fail CER request if no servicedDate or servicedPeriod attribute? Or do we just provide the
+        # current date?
         # TODO: If provided servicedDate value is more than 4 years in the past or more than 4 months in the future,
         # HETS will return an AAA03 = 62, we should not send the request if we have an invalid servicedDate value
+        if request_data.get('servicedDate'):
+            date_for_request = parse_fhir_date(request_data.get('servicedDate'))
+            body += build_dtp_segment(date_for_request, None)
+        elif not request_data.get('servicedDate') and request_data.get('servicedPeriod'):
+            start_date_for_request = parse_fhir_date(request_data.get('servicedPeriod', {}).get('start'))
+            end_date_for_request = parse_fhir_date(request_data.get('servicedPeriod', {}).get('end'))
+            body += build_dtp_segment(start_date_for_request, end_date_for_request)
+        else:
+            pass
 
     def build_x12_270_request() -> str:
         # Retrieve datetime.now()

@@ -222,5 +222,7 @@ TRN03 = 'BB2APIHETS'
 # Date format qualifier, D8 means CCYYMMDD
 DMG01 = 'D8'
 
+# Date qualifier for DTP segment
+DTP01 = '291'
 DPT02_SINGLE_DATE_QUALIFIER = 'D8'
 DTP02_DATE_RANGE_QUALIFIER = 'RD8'
