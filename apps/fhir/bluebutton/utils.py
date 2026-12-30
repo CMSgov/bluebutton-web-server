@@ -1050,6 +1050,10 @@ def _extract_patient_from_response(response_data: dict) -> dict:
     return entry
 
 
+def _join_hets_segment_fields(segment_fields: list) -> str:
+    return '*'.join(segment_fields) + '~'
+
+
 def get_next_isa_control_number() -> int:
     """_summary_
 
@@ -1138,10 +1142,7 @@ def build_isa_segment(control_num: int, datetime_of_request: datetime) -> str:
         '|',
     ]
 
-    # Join the different fields separated by an *, and ensure the 106th character is ~
-    isa_segment = '*'.join(isa_fields) + '~'
-    # TODO: Add helper function for the join statement above, as it is the same in all these functions
-    return isa_segment
+    return _join_hets_segment_fields(isa_fields)
 
 
 def build_gs_segment(control_num: int, datetime_of_request: datetime) -> str:
@@ -1180,8 +1181,8 @@ def build_gs_segment(control_num: int, datetime_of_request: datetime) -> str:
         # GS08 - Implementation guide version for the 270/271
         X12_VERSION,
     ]
-    gs_segment = '*'.join(gs_fields) + '~'
-    return gs_segment
+
+    return _join_hets_segment_fields(gs_fields)
 
 
 def build_st_segment() -> str:
@@ -1203,8 +1204,8 @@ def build_st_segment() -> str:
         # ST03 - Implementation convention reference. Same version as GS08
         X12_VERSION,
     ]
-    st_segment = '*'.join(st_fields) + '~'
-    return st_segment
+
+    return _join_hets_segment_fields(st_fields)
 
 
 def build_se_segment(number_of_segments_in_request: int) -> str:
@@ -1225,8 +1226,7 @@ def build_se_segment(number_of_segments_in_request: int) -> str:
         # SE02 - Transaction set control number, must match ST02
         ST_SE_02,
     ]
-    se_segment = '*'.join(se_fields) + '~'
-    return se_segment
+    return _join_hets_segment_fields(se_fields)
 
 
 def build_bht_segment(control_num: int, datetime_of_request: datetime) -> str:
@@ -1262,8 +1262,8 @@ def build_bht_segment(control_num: int, datetime_of_request: datetime) -> str:
         # BHT05 - Request time, as HHMMSS
         request_time,
     ]
-    bht_segment = '*'.join(bht_fields) + '~'
-    return bht_segment
+
+    return _join_hets_segment_fields(bht_fields)
 
 
 def build_ge_segment(control_num: int) -> str:
@@ -1284,8 +1284,8 @@ def build_ge_segment(control_num: int) -> str:
         # GE02 - Group control number, comes from the DB sequence and must match GS06. No padding.
         str(control_num),
     ]
-    ge_segment = '*'.join(ge_fields) + '~'
-    return ge_segment
+
+    return _join_hets_segment_fields(ge_fields)
 
 
 def build_iea_segment(control_num: int) -> str:
@@ -1309,8 +1309,8 @@ def build_iea_segment(control_num: int) -> str:
         # IEA02 - Interchange control number, must match ISA13. Control num 0 padded to 9 digits
         control_num,
     ]
-    iea_segment = '*'.join(iea_fields) + '~'
-    return iea_segment
+
+    return _join_hets_segment_fields(iea_fields)
 
 
 def build_nm1_segment(
@@ -1352,8 +1352,8 @@ def build_nm1_segment(
         # NM109 - ID code
         id_value,
     ]
-    nm1_segment = '*'.join(nm1_fields) + '~'
-    return nm1_segment
+
+    return _join_hets_segment_fields(nm1_fields)
 
 
 def build_trn_segment(control_num: int) -> str:
@@ -1379,8 +1379,8 @@ def build_trn_segment(control_num: int) -> str:
         # TRN03 - Originating Company identifier
         TRN03,
     ]
-    trn_segment = '*'.join(trn_fields) + '~'
-    return trn_segment
+
+    return _join_hets_segment_fields(trn_fields)
 
 
 def build_dmg_segment(date_of_birth: datetime.date) -> str:
@@ -1402,8 +1402,8 @@ def build_dmg_segment(date_of_birth: datetime.date) -> str:
         # DMG02 - Date of birth, as CCYYMMDD
         formatted_dob,
     ]
-    dmg_segment = '*'.join(dmg_fields) + '~'
-    return dmg_segment
+
+    return _join_hets_segment_fields(dmg_fields)
 
 
 def build_dtp_segment() -> str:
