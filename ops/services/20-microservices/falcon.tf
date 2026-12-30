@@ -10,7 +10,7 @@
 variable "crowdstrike_falcon_envs" {
   description = "Workspaces that run the Falcon sensor. Roll out test -> sandbox -> prod."
   type        = list(string)
-  default     = ["test", "sandbox"]
+  default     = ["test", "sandbox", "prod"]
 }
 
 variable "crowdstrike_falcon_image_tag" {
