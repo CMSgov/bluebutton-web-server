@@ -7,7 +7,7 @@ import secrets
 import time
 import urllib
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 from urllib.parse import urlencode
@@ -42,6 +42,7 @@ from apps.dot_ext.constants import (
     AUTH_CODE_TYPE,
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_TYPE,
+    DATETIME_ISO_FORMAT,
     FEATURE_DISABLED,
     PATIENT_DATA_CANNOT_BE_FOUND,
     SUBJECT_TOKEN_TYPE_VALUE,
@@ -50,6 +51,8 @@ from apps.dot_ext.constants import (
 )
 from apps.dot_ext.models import AccessTokenExtension
 from apps.dot_ext.utils import tkn_checksum
+from apps.fhir.bluebutton.models import Crosswalk
+from apps.versions import Versions
 from apps.wellknown.views.jwks import _test_private_keys
 
 # The v3 token endpoint. This MUST be identical everywhere it appears: it is both
@@ -1093,7 +1096,8 @@ def post_token_exchange(client, subject_token: str, client_assertion: str | None
 @pytest.mark.parametrize(
     'continuation, expect_refresh_token',
     [
-        ({'refresh_until': 4102444800}, True),  # 2100-01-01
+        ({'refresh_until': 4102444800}, True),  # 2100-01-01, beyond the 90-day data access grant window
+        ({'refresh_until': int(time.time()) + 7 * 24 * 3600}, True),  # within the window, so it caps the grant
         ({'refresh_until': None}, True),
         (None, False),
     ],
@@ -1127,19 +1131,28 @@ def test_smart_permission_ticket_mints_access_token(
 
     assert response.status_code == HTTPStatus.OK, body
     assert body['scope'] == EOB_SCOPE
+    assert body['patient'] == Crosswalk.objects.get(user=user).fhir_id(Versions.V3)
     token = get_access_token_model().objects.get(token_checksum=tkn_checksum(body['access_token']))
     assert token.user == user
-    assert DataAccessGrant.objects.filter(beneficiary=user, application=application).exists()
 
-    extension = AccessTokenExtension.objects.get(access_token=token)
-    assert extension.revocation_url == TICKET_REVOCATION_URL
-    assert extension.revocation_index == 4722
     expected_refresh_until = (
         datetime.fromtimestamp(continuation['refresh_until'], tz=timezone.utc)
         if continuation and continuation['refresh_until']
         else None
     )
+    extension = AccessTokenExtension.objects.get(access_token=token)
+    assert extension.revocation_url == TICKET_REVOCATION_URL
+    assert extension.revocation_index == 4722
     assert extension.refresh_until == expected_refresh_until
+
+    # The data access grant uses the 90-day window, capped at refresh_until, and is reported in the response
+    dag = DataAccessGrant.objects.get(beneficiary=user, application=application)
+    ninety_days = datetime.now(timezone.utc) + timedelta(days=90)
+    if expected_refresh_until is not None and expected_refresh_until < ninety_days:
+        assert dag.expiration_date == expected_refresh_until
+    else:
+        assert abs(dag.expiration_date - ninety_days) < timedelta(seconds=30)
+    assert body['access_grant_expiration'] == dag.expiration_date.strftime(DATETIME_ISO_FORMAT)
 
     assert ('refresh_token' in body) is expect_refresh_token
     refresh_tokens = get_refresh_token_model().objects.filter(access_token=token)

@@ -45,6 +45,7 @@ from apps.accounts.models import UserProfile
 from apps.authorization.models import (
     DataAccessGrant,
     create_or_update_data_access_grant_client_credential_flow,
+    create_or_update_data_access_grant_smart_ticket_flow,
 )
 from apps.capabilities.models import ProtectedCapability
 from apps.constants import (
@@ -1042,7 +1043,7 @@ class TokenView(DotTokenView):
                         patient_match_found=True,
                         patient=matching_crosswalks[0].fhir_id(Versions.V3),
                     )
-                    create_or_update_data_access_grant_client_credential_flow(user, app)
+                    create_or_update_data_access_grant_smart_ticket_flow(user, app, refresh_until)
                 else:
                     return JsonResponse(
                         {
@@ -1125,11 +1126,14 @@ class TokenView(DotTokenView):
                 app_authorized.send(sender=self, request=request, token=token)
 
                 dag_expiry = ''
-                if user_is_anb:
+                # Ticket-derived grants (token exchange, or a refresh of a token that carries refresh_until) always
+                # report their grant expiry, which never extends past the ticket's continuation.refresh_until
+                if user_is_anb or grant_type == TOKEN_EXCHANGE or refresh_until is not None:
                     try:
                         dag = DataAccessGrant.objects.get(beneficiary=token.user, application=app)
-                        if grant_type == REFRESH_TOKEN:
+                        if grant_type == REFRESH_TOKEN and user_is_anb:
                             dag.update_90_day_rolling_window()
+                        dag.cap_expiration_date(refresh_until)
                         if dag.expiration_date is not None:
                             dag_expiry = dag.expiration_date.strftime(DATETIME_ISO_FORMAT)
                     except DataAccessGrant.DoesNotExist:

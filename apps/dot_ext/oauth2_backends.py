@@ -3,7 +3,7 @@ import json
 from oauth2_provider.models import AccessToken
 from oauth2_provider.oauth2_backends import OAuthLibCore
 
-from apps.constants import CLIENT_CREDENTIALS
+from apps.constants import CLIENT_CREDENTIALS, TOKEN_EXCHANGE
 from apps.dot_ext.loggers import (
     clear_session_auth_flow_trace,
     set_session_auth_flow_trace_value,
@@ -28,7 +28,7 @@ class OAuthLibSMARTonFHIR(OAuthLibCore):
         if body.get('grant_type') == 'authorization_code' or body.get('grant_type') == 'refresh_token':
             update_session_auth_flow_trace_from_code(request, body.get('code', None))
             set_session_auth_flow_trace_value(request, 'auth_grant_type', body.get('grant_type', None))
-        if body.get('grant_type') == CLIENT_CREDENTIALS:
+        if body.get('grant_type') in (CLIENT_CREDENTIALS, TOKEN_EXCHANGE):
             update_session_auth_flow_trace_from_request(request)
             set_session_auth_flow_trace_value(request, 'auth_grant_type', body.get('grant_type', None))
 

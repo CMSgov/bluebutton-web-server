@@ -20,6 +20,7 @@ from apps.authorization.models import (
     DataAccessGrant,
     check_grants,
     create_or_update_data_access_grant_client_credential_flow,
+    create_or_update_data_access_grant_smart_ticket_flow,
     update_grants,
 )
 from apps.test import BaseApiTest
@@ -210,6 +211,31 @@ class TestDataAccessGrant(BaseApiTest):
             datetime.now(timezone.utc) + relativedelta(days=+90),
             delta=timedelta(seconds=5),
         )
+
+    def test_smart_ticket_dag_capped_at_refresh_until(self):
+        """The SMART Permission Ticket flow uses the 90-day rolling window, capped at continuation.refresh_until."""
+        dev_user = self._create_user('developer_test', '123456')
+        bene_user = self._create_user('test_beneficiary', '123456')
+        test_app = self._create_application('test_app', user=dev_user)
+        ninety_days = datetime.now(timezone.utc) + relativedelta(days=+90)
+
+        # refresh_until sooner than the 90-day window caps the grant
+        soon = (datetime.now(timezone.utc) + timedelta(days=7)).replace(microsecond=0)
+        dag = create_or_update_data_access_grant_smart_ticket_flow(bene_user, test_app, soon)
+        dag.refresh_from_db()
+        self.assertEqual(dag.expiration_date, soon)
+
+        # A later refresh_until, or none (indefinite continuation), leaves the 90-day window
+        for refresh_until in (ninety_days + timedelta(days=30), None):
+            dag = create_or_update_data_access_grant_smart_ticket_flow(bene_user, test_app, refresh_until)
+            dag.refresh_from_db()
+            self.assertAlmostEqual(dag.expiration_date, ninety_days, delta=timedelta(seconds=5))
+
+        # Rolling the window forward on refresh is capped again
+        dag.update_90_day_rolling_window()
+        dag.cap_expiration_date(soon)
+        dag.refresh_from_db()
+        self.assertEqual(dag.expiration_date, soon)
 
     def setup_test_application_with_user(self, test_user, application_name='an app'):
         redirect_uri = 'http://localhost'
