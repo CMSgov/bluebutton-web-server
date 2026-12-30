@@ -25,6 +25,7 @@ from apps.fhir.constants import (
     BHT01,
     BHT02,
     BUNDLE_RESOURCE_TYPE,
+    DMG01,
     FHIR_PARAM_FORMAT,
     GE01_IEA01,
     ISA_13_SEQUENCE_NAME,
@@ -32,6 +33,8 @@ from apps.fhir.constants import (
     MBI_URL,
     REQUEST_EOB_KEEP_ALIVE,
     ST_SE_02,
+    TRN01,
+    TRN03,
     X12_VERSION,
 )
 from apps.fhir.server.settings import fhir_settings
@@ -1137,6 +1140,7 @@ def build_isa_segment(control_num: int, datetime_of_request: datetime) -> str:
 
     # Join the different fields separated by an *, and ensure the 106th character is ~
     isa_segment = '*'.join(isa_fields) + '~'
+    # TODO: Add helper function for the join statement above, as it is the same in all these functions
     return isa_segment
 
 
@@ -1307,3 +1311,101 @@ def build_iea_segment(control_num: int) -> str:
     ]
     iea_segment = '*'.join(iea_fields) + '~'
     return iea_segment
+
+
+def build_nm1_segment(
+    entity_identifier_code: str, entity_type: str, last_name: str, first_name: str, id_qualifier: str, id_value: str
+) -> str:
+    """Build the NM1 segment of the x12 270 request body. This function will be called multiple times in a single x12
+    270 request construction, for Payer, Provider, and Subscriber
+
+    Args:
+        entity_identifier_code (str): NM101 - entity identifier code, for Payer, will be PR, for Provider, will be 1P, for Subscriber, will be IL
+        entity_type (str): NM102 - Entity type. 1 for person (subscriber), 2 for non-person (Payer, Provider)
+        last_name (str): NM103 - Last name or organization name
+        first_name (str): NM104 - First name, blank if not a Subscriber
+        id_qualifier (str): NM108 - ID Code qualifier. PI for Payer, 1P for Provider, IL for Subscriber
+        id_value (str): ID Code, CMS for Payer, NPI val for Provider, MBI val for Subscriber
+
+    Returns:
+        str: The NM1 segment of the body of the request.
+    """
+    nm1_fields = [
+        # Indicate start of NM1 segment
+        'NM1',
+        # NM101 - Entity identifier code
+        entity_identifier_code,
+        # NM102 - Entity type
+        entity_type,
+        # NM103 - Last name or org name
+        last_name,
+        # NM104 - First name
+        first_name,
+        # NM105 - Middle name, blank
+        '',
+        # NM106 - Name prefix, blank
+        '',
+        # NM107 - Name suffix, blank
+        '',
+        # NM108 - ID code qualifier
+        id_qualifier,
+        # NM109 - ID code
+        id_value,
+    ]
+    nm1_segment = '*'.join(nm1_fields) + '~'
+    return nm1_segment
+
+
+def build_trn_segment(control_num: int) -> str:
+    """Build the TRN segment of the x12 270 request body.
+
+    Args:
+        control_num (int): The control number is used here as a reference ID, so we know it will beunique
+        for each request
+
+    Returns:
+        str: The TRN segment of the body of the request
+    """
+    # TODO: Make 9 a constant
+    control_num = str(control_num).rjust(9, '0')
+
+    trn_fields = [
+        # Indicate the start of the TRN segment
+        'TRN',
+        # TRN01 - Trace type code
+        TRN01,
+        # TRN02 - Reference ID, tracking for request, we are using the control number, padded to length of 9
+        control_num,
+        # TRN03 - Originating Company identifier
+        TRN03,
+    ]
+    trn_segment = '*'.join(trn_fields) + '~'
+    return trn_segment
+
+
+def build_dmg_segment(date_of_birth: datetime.date) -> str:
+    """Build the DMG segment of the x12 270 request
+
+    Args:
+        date_of_birth (datetime.date): DOB of the beneficiary in the HETS request
+
+    Returns:
+        str: The DMG segment of the body of the request
+    """
+
+    formatted_dob = date_of_birth.strftime('%Y%m%d')
+    dmg_fields = [
+        # Indicate the start of the DMG segment
+        'DMG',
+        # DMG01 - Date format qualifier
+        DMG01,
+        # DMG02 - Date of birth, as CCYYMMDD
+        formatted_dob,
+    ]
+    dmg_segment = '*'.join(dmg_fields) + '~'
+    return dmg_segment
+
+
+def build_dtp_segment() -> str:
+
+    pass
