@@ -1,6 +1,7 @@
 import json
 import os
 import uuid
+from datetime import date, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,7 +22,18 @@ from apps.fhir.bluebutton.models import Crosswalk
 from apps.fhir.bluebutton.utils import (
     FhirServerAuth,
     _extract_patient_from_response,
+    build_bht_segment,
+    build_dmg_segment,
+    build_dtp_segment,
+    build_ge_segment,
+    build_gs_segment,
+    build_iea_segment,
+    build_isa_segment,
+    build_nm1_segment,
     build_oauth_resource,
+    build_se_segment,
+    build_st_segment,
+    build_trn_segment,
     crosswalk_patient_id,
     determine_eob_search_parameter_to_add,
     dt_patient_reference,
@@ -40,7 +52,20 @@ from apps.fhir.bluebutton.utils import (
     valid_patient_read_or_search_call,
     validate_query_parameters,
 )
-from apps.fhir.constants import ACCEPTED_COVERAGE_QUERY_PARAMS, ACCEPTED_PATIENT_QUERY_PARAMS, IDI_MATCH_ENDPOINT
+from apps.fhir.constants import (
+    ACCEPTED_COVERAGE_QUERY_PARAMS,
+    ACCEPTED_PATIENT_QUERY_PARAMS,
+    IDI_MATCH_ENDPOINT,
+    LENGTH_OF_ISA_SEGMENT,
+    NM101_PAYER,
+    NM101_PROVIDER,
+    NM101_SUBSCRIBER,
+    NM102_NON_PERSON_ENTITY,
+    NM102_PERSON_ENTITY,
+    NM108_ID_QUALIFIER_FOR_MBI,
+    NM108_ID_QUALIFIER_FOR_NPI,
+    ST_SEGMENT_VALUE,
+)
 from apps.fhir.server.settings import fhir_settings
 from apps.test import BaseApiTest
 from apps.versions import Versions
@@ -995,3 +1020,214 @@ def test_get_matching_patients(patient_bundle_file, allow_multiple_patients, exp
     patients = get_matching_patients(patient_bundle, allow_multiple_patients)
 
     assert [patient.id for patient in patients] == expected_patient_ids
+
+
+@pytest.mark.parametrize(
+    'control_num, datetime_of_request, expected_result',
+    [
+        # Demonstrating that the function returns with the expected result and length with a control number of length = 1
+        (
+            1,
+            datetime(2026, 12, 30, 12, 0, 0),
+            'ISA*00*          *00*          *ZZ*TESTSUBMIT     *ZZ*CMS            *261230*1200*^*00501*000000001*1*T*|~',
+        ),
+        # Demonstrating that the function returns with the expected result and length with a control number of length = 6
+        (
+            999999,
+            datetime(2026, 12, 30, 12, 0, 0),
+            'ISA*00*          *00*          *ZZ*TESTSUBMIT     *ZZ*CMS            *261230*1200*^*00501*000999999*1*T*|~',
+        ),
+    ],
+)
+def test_build_isa_segment(control_num: int, datetime_of_request: datetime, expected_result: str) -> None:
+    result = build_isa_segment(control_num, datetime_of_request)
+    assert result == expected_result
+    assert len(result) == LENGTH_OF_ISA_SEGMENT
+    assert result[-1] == '~'
+    assert result[-2] == '|'
+
+
+@pytest.mark.parametrize(
+    'control_num, datetime_of_request, expected_result',
+    [
+        # Case where control num is 1, no padding here
+        (1, datetime(2026, 12, 30, 12, 0, 0), 'GS*HS*TESTSUBMIT*CMS*20261230*120000*1*X*005010X279A1~'),
+        # Case where control num is 999999, no padding here
+        (999999, datetime(2026, 12, 30, 12, 0, 0), 'GS*HS*TESTSUBMIT*CMS*20261230*120000*999999*X*005010X279A1~'),
+    ],
+)
+def test_build_gs_segment(control_num: int, datetime_of_request: datetime, expected_result: str) -> None:
+    result = build_gs_segment(control_num, datetime_of_request)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+def test_build_st_segment() -> None:
+    """The build_st_segment should return the same value every time. We could possibly just use a constant
+    instead
+    """
+    result = build_st_segment()
+    assert result == ST_SEGMENT_VALUE
+
+
+@pytest.mark.parametrize(
+    'number_of_segments, expected_result',
+    [
+        (12, 'SE*12*000000001~'),
+        (30, 'SE*30*000000001~'),
+        (112, 'SE*112*000000001~'),
+    ],
+)
+def test_build_se_segment(number_of_segments, expected_result) -> None:
+    result = build_se_segment(number_of_segments)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'control_num, datetime_of_request, expected_result',
+    [
+        # Case where control num is 1, will be padded to a length of 9
+        (1, datetime(2026, 12, 30, 12, 0, 0), 'BHT*0022*13*000000001*20261230*120000~'),
+        # Case where control num is 999999, will be padded to a length of 9
+        (999999, datetime(2026, 12, 30, 12, 0, 0), 'BHT*0022*13*000999999*20261230*120000~'),
+    ],
+)
+def test_build_bht_segment(control_num: int, datetime_of_request: datetime, expected_result: str) -> None:
+    result = build_bht_segment(control_num, datetime_of_request)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'control_num, expected_result',
+    [
+        # Case where control num is 1, no padding in this segment
+        (1, 'GE*1*1~'),
+        # Case where control num is 999999, no padding in this segment
+        (999999, 'GE*1*999999~'),
+    ],
+)
+def test_build_ge_segment(control_num: int, expected_result: str) -> None:
+    result = build_ge_segment(control_num)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'control_num, expected_result',
+    [
+        # Case where control num is 1, should be padded to length of 9
+        (1, 'IEA*1*000000001~'),
+        # Case where control num is 999999, should be padded to length of 9
+        (999999, 'IEA*1*000999999~'),
+    ],
+)
+def test_build_iea_segment(control_num: int, expected_result: str) -> None:
+    result = build_iea_segment(control_num)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'entity_identifier_code, entity_type, last_name, first_name, id_qualifier, id_value, expected_result',
+    [
+        # Test case for Provider
+        (
+            NM101_PROVIDER,
+            NM102_NON_PERSON_ENTITY,
+            'BB',
+            '',
+            NM108_ID_QUALIFIER_FOR_NPI,
+            '1234567890',
+            'NM1*1P*2*BB*****XX*1234567890~',
+        ),
+        # Test case for Subscriber with first and last name
+        (
+            NM101_SUBSCRIBER,
+            NM102_PERSON_ENTITY,
+            'Doe',
+            'John',
+            NM108_ID_QUALIFIER_FOR_MBI,
+            '1SA0A00AA00',
+            'NM1*IL*1*Doe*John****MI*1SA0A00AA00~',
+        ),
+        # Test case for Subscriber with only last name
+        (
+            NM101_SUBSCRIBER,
+            NM102_PERSON_ENTITY,
+            'Doe',
+            '',
+            NM108_ID_QUALIFIER_FOR_MBI,
+            '1SA0A00AA00',
+            'NM1*IL*1*Doe*****MI*1SA0A00AA00~',
+        ),
+        # Test case for Payer
+        (
+            NM101_PAYER,
+            NM102_NON_PERSON_ENTITY,
+            'MEDOFFICE',
+            '',
+            NM108_ID_QUALIFIER_FOR_NPI,
+            '1234567890',
+            'NM1*PR*2*MEDOFFICE*****XX*1234567890~',
+        ),
+    ],
+)
+def test_build_nm1_segment(
+    entity_identifier_code: str,
+    entity_type: str,
+    last_name: str,
+    first_name: str,
+    id_qualifier: str,
+    id_value: str,
+    expected_result: str,
+) -> None:
+    result = build_nm1_segment(entity_identifier_code, entity_type, last_name, first_name, id_qualifier, id_value)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'control_num, expected_result',
+    [
+        # Case where control num is 1, should be padded to length of 9
+        (1, 'TRN*1*000000001*BB2APIHETS~'),
+        # Case where control num is 999999, should be padded to length of 9
+        (999999, 'TRN*1*000999999*BB2APIHETS~'),
+    ],
+)
+def test_build_trn_segment(control_num: int, expected_result: str) -> None:
+    result = build_trn_segment(control_num)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'date_of_birth, expected_result',
+    [
+        # Confirm happy path with just a date
+        (date(1961, 12, 30), 'DMG*D8*19611230~'),
+        # Confirm function works with datetime
+        (datetime(1961, 12, 30, 0, 0, 0), 'DMG*D8*19611230~'),
+    ],
+)
+def test_build_dmg_segment(date_of_birth: date, expected_result: str) -> None:
+    result = build_dmg_segment(date_of_birth)
+    assert result == expected_result
+    assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'start_date, end_date, expected_result',
+    [
+        # Case when only start_date is provided
+        (date(2023, 12, 30), None, 'DTP*291*D8*20231230~'),
+        # Case when start_date and end_date is provided
+        (date(2023, 12, 30), date(2027, 1, 30), 'DTP*291*RD8*20231230-20270130~'),
+    ],
+)
+def test_build_dtp_segment(start_date: date, end_date: date, expected_result: str) -> None:
+    result = build_dtp_segment(start_date, end_date)
+    assert result == expected_result
+    assert result[-1] == '~'

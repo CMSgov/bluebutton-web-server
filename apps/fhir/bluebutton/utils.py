@@ -31,10 +31,12 @@ from apps.fhir.constants import (
     DTP02_DATE_RANGE_QUALIFIER,
     FHIR_PARAM_FORMAT,
     GE01_IEA01,
+    GS01,
     ISA_13_SEQUENCE_NAME,
     ISA_15,
     MBI_URL,
     REQUEST_EOB_KEEP_ALIVE,
+    ST01,
     ST_SE_02,
     TRN01,
     TRN03,
@@ -1106,6 +1108,7 @@ def build_isa_segment(control_num: int, datetime_of_request: datetime) -> str:
     submitter_id = settings.HETS_SUBMITTER_ID
     # The submitter ID must be exactly 15 characters, add padding to ensure it is
     # TODO: Make 15 a constant
+    # TODO: Probably need error handling if submitter_id is none for any reason, would raise AttributeError
     submitter_id = submitter_id.ljust(15)
     # CMS portion must also be exactly 15 characters, add padding to ensure it is
     cms_portion = 'CMS'.ljust(15)
@@ -1176,10 +1179,9 @@ def build_gs_segment(control_num: int, datetime_of_request: datetime) -> str:
     request_time = datetime_of_request.strftime('%H%M%S')
     gs_fields = [
         # Opening portion of the GS segment
-        'GS'
+        'GS',
         # GS01 - Functional identifier code
-        # TODO: make constant
-        'HS',
+        GS01,
         # GS02 - Submitter ID, no padding needed in this segment
         settings.HETS_SUBMITTER_ID,
         # GS03 - HETS receiver code, no padding needed in this segment
@@ -1201,7 +1203,9 @@ def build_gs_segment(control_num: int, datetime_of_request: datetime) -> str:
 
 def build_st_segment() -> str:
     """Construct the ST segment of the x12 270 request. No dynamic values are needed for this segment
-    of the request.
+    of the request. This function could just be a constant as it should return the same value each time,
+    but it could also be useful to have the breakdown of each component of the segment which this function
+    has.
 
     Returns:
         str: The ST segment of the x12 270 request
@@ -1211,8 +1215,7 @@ def build_st_segment() -> str:
         # Opens the transaction set, there is a matching SE segment in the request that closes it
         'ST',
         # ST01 - Transaction set identifier code
-        # TODO: make constant
-        '270',
+        ST01,
         # ST02 - Transaction set control number, must have a length of 9 and match SE02
         ST_SE_02,
         # ST03 - Implementation convention reference. Same version as GS08
@@ -1427,9 +1430,9 @@ def build_dtp_segment(start_date: date, end_date: Optional[date]) -> str:
         dtp_02_value = DTP02_DATE_RANGE_QUALIFIER
     # TODO: Could call the function with the formatted date value and DTP02 value instead
     # of adding logic here
-    dtp_03_value = start_date.strftime('%y%m%d')
+    dtp_03_value = start_date.strftime('%Y%m%d')
     if end_date:
-        dtp_03_value += '-' + end_date.strftime('%y%m%d')
+        dtp_03_value += '-' + end_date.strftime('%Y%m%d')
 
     dtp_fields = [
         # Indicate the start of the DTP segment

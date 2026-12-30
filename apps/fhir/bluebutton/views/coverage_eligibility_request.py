@@ -31,8 +31,8 @@ from apps.fhir.constants import (
     NM101_SUBSCRIBER,
     NM102_NON_PERSON_ENTITY,
     NM102_PERSON_ENTITY,
+    NM108_ID_QUALIFIER_FOR_MBI,
     NM108_ID_QUALIFIER_FOR_NPI,
-    NM108_ID_QUALIFIER_MBI,
 )
 from apps.versions import Versions
 
@@ -101,7 +101,7 @@ class CoverageEligibilityRequestView(APIView):
             NM102_PERSON_ENTITY,
             request_resource_owner.get('last_name'),
             request_resource_owner.get('first_name'),
-            NM108_ID_QUALIFIER_MBI,
+            NM108_ID_QUALIFIER_FOR_MBI,
             request_crosswalk.get('_user_mbi'),
         )
 

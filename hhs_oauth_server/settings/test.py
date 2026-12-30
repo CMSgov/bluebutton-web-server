@@ -88,3 +88,5 @@ LOGGING = {
         'level': 'DEBUG',
     },
 }
+
+HETS_SUBMITTER_ID = 'TESTSUBMIT'
