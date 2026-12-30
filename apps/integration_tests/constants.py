@@ -1204,8 +1204,8 @@ X_PATH_FOR_FHIR_JSON_RESPONSE = "//*[@id='fhir-json']"
 # v2 SMART APP scope constants
 X_PATH_FOR_USER_SCOPES = "//*[@id='main-content']/div/div/div/pre"
 
-# New login screen upon clicking Authorize as a Beneficiary button on TestClient home page
-X_PATH_FOR_MEDICARE_LOGIN = '//*[@id="App"]/div/div[5]/button/div/div[2]/h2'
+# The SLS login option that uses medicare.gov login (note that this sometimes needs to be updated)
+X_PATH_FOR_MEDICARE_LOGIN = '//*[@id="App"]/div/div[5]/button'
 
 # Samhsa checkbox on v3 permissions screen
 X_PATH_FOR_SAMHSA_CHECKBOX = '//*[@type="checkbox"]'
