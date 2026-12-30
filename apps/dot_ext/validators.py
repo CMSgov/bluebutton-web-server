@@ -887,7 +887,7 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
     ):
         super().__init__(request=request, app=app, grant_type=grant_type)
         self.subject_token = subject_token
-        self.scopes = set(scope.split()) if scope else []
+        self.scopes = set(scope.split()) if scope else {}
 
     def _get_waffle_switch(self) -> str:
         """Returns the waffle switch name for the Asymmetric Auth Validator."""
