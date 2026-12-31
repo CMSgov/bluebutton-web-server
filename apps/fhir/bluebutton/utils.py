@@ -25,6 +25,7 @@ from apps.fhir.constants import (
     BHT01,
     BHT02,
     BUNDLE_RESOURCE_TYPE,
+    CONTROL_NUM_PADDED_LENGTH,
     DMG01,
     DPT02_SINGLE_DATE_QUALIFIER,
     DTP01,
@@ -38,6 +39,7 @@ from apps.fhir.constants import (
     REQUEST_EOB_KEEP_ALIVE,
     ST01,
     ST_SE_02,
+    SUBMITTER_ID_CMS_STRING_PADDED_LENGTH,
     TRN01,
     TRN03,
     X12_VERSION,
@@ -1056,6 +1058,15 @@ def _extract_patient_from_response(response_data: dict) -> dict:
 
 
 def _join_hets_segment_fields(segment_fields: list) -> str:
+    """Helper function to format x12 270 request segments with the delimeter between fields, *, and
+    an ending ~.
+
+    Args:
+        segment_fields (list): The list of segments fields that will be joined and returned as a string
+
+    Returns:
+        str: The formatted x12 270 request segment
+    """
     return '*'.join(segment_fields) + '~'
 
 
@@ -1071,17 +1082,16 @@ def parse_fhir_date(fhir_date: str) -> date:
 
 
 def get_next_isa_control_number() -> int:
-    """_summary_
+    """Helper function to retrieve the next sequence value for our HETS requests, in the request, this sequence
+    will serve as the control number. The control number must be unique for each request.
 
     Returns:
-        int: _description_
+        int: The control number that will be used in several of the x12 270 request segments.
     """
-    # TODO: Will this be acceptable? Do we need to make chagnes to our DB settings in base_ec2/base_local.py
-    # to ensure connections are managed appropriately?
-    # Should we convert to string here or after retrieving?
+
     if connection.vendor == 'postgresql':
         with connection.cursor() as cur:
-            cur.execute(f'SELECT nextval({ISA_13_SEQUENCE_NAME})')
+            cur.execute('SELECT nextval(%s)', [ISA_13_SEQUENCE_NAME])
             control_num = cur.fetchone()[0]
     else:
         control_num = next(SQLITE_ISA_13_SEQUENCE)
@@ -1109,17 +1119,16 @@ def build_isa_segment(control_num: int, datetime_of_request: datetime) -> str:
     # The submitter ID must be exactly 15 characters, add padding to ensure it is
     # TODO: Make 15 a constant
     # TODO: Probably need error handling if submitter_id is none for any reason, would raise AttributeError
-    submitter_id = submitter_id.ljust(15)
+    submitter_id = submitter_id.ljust(SUBMITTER_ID_CMS_STRING_PADDED_LENGTH)
     # CMS portion must also be exactly 15 characters, add padding to ensure it is
-    cms_portion = 'CMS'.ljust(15)
+    cms_portion = 'CMS'.ljust(SUBMITTER_ID_CMS_STRING_PADDED_LENGTH)
 
     # Must be in YYMMDD format
     request_date = datetime_of_request.strftime('%y%m%d')
     # Must be in HHMM format
     request_time = datetime_of_request.strftime('%H%M')
 
-    # TODO: Make 9 a constant
-    control_num = str(control_num).rjust(9, '0')
+    control_num = str(control_num).rjust(CONTROL_NUM_PADDED_LENGTH, '0')
 
     isa_fields = [
         # Starts the interchange envelope
@@ -1258,8 +1267,8 @@ def build_bht_segment(control_num: int, datetime_of_request: datetime) -> str:
     Returns:
         str: The BHT segment of the x12 270 request
     """
-    # TODO: Make 9 a constant
-    control_num = str(control_num).rjust(9, '0')
+
+    control_num = str(control_num).rjust(CONTROL_NUM_PADDED_LENGTH, '0')
     request_date = datetime_of_request.strftime('%Y%m%d')
     request_time = datetime_of_request.strftime('%H%M%S')
 
@@ -1316,7 +1325,7 @@ def build_iea_segment(control_num: int) -> str:
         str: The IEA segment of the x12 270 request
     """
 
-    control_num = str(control_num).rjust(9, '0')
+    control_num = str(control_num).rjust(CONTROL_NUM_PADDED_LENGTH, '0')
     iea_fields = [
         # IEA closes the interchange that ISA opened
         'IEA',
@@ -1383,8 +1392,8 @@ def build_trn_segment(control_num: int) -> str:
     Returns:
         str: The TRN segment of the body of the request
     """
-    # TODO: Make 9 a constant
-    control_num = str(control_num).rjust(9, '0')
+
+    control_num = str(control_num).rjust(CONTROL_NUM_PADDED_LENGTH, '0')
 
     trn_fields = [
         # Indicate the start of the TRN segment
@@ -1424,6 +1433,15 @@ def build_dmg_segment(date_of_birth: datetime.date) -> str:
 
 
 def build_dtp_segment(start_date: date, end_date: Optional[date]) -> str:
+    """Build the DTP segment of the x12 270 request.
+
+    Args:
+        start_date (date): The start_date of the check for eligiblity
+        end_date (Optional[date]): The end date of the check for eligibility (not required)
+
+    Returns:
+        str: The DTP segment of the body of the request
+    """
 
     dtp_02_value = DPT02_SINGLE_DATE_QUALIFIER
     if end_date:

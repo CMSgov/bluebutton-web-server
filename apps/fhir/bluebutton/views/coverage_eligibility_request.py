@@ -65,9 +65,18 @@ class CoverageEligibilityRequestView(APIView):
         return super().initial(request, self.resource_type, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
+        # Plan here:
+        # 1. Validate the request (BB2-5507), confirm it is a CoverageEligibilityRequest resource type, that the dates are valid,
+        # that the patient in the request matches the patient/crosswalk info in the access token
+        # 2. Extract the data we need from the request (probably BB2-5505). The servicedDate or servicedPeriod value
+        # (we will proceed if neither are available, using the current date in the request), and the different
+        # requested codes which should be available in the request, path would be item, which is a list of
+        # dictionaries containing the different codes we'll need to check
+        # 3. Construct the x12 270 request using that data (BB2-5505)
+        # 4. Execute the x12 270 request against the HETS server (BB2-5505 or possibly a to-be-written ticket)
         return Response(status=HTTPStatus.OK)
 
-    def retrieve_patient_demographic_data(request_data: Dict[str, Any]):
+    def retrieve_patient_demographic_data(request_data: Dict[str, Any]) -> str:
         patient_value = request_data.get('patient')
         # TODO: Raise error if no patient attribute
         # TODO: Make sure the patient reference passed matches the patient info in resource_owner and crosswalk
@@ -110,8 +119,7 @@ class CoverageEligibilityRequestView(APIView):
         if request_crosswalk.get('date_of_birth'):
             body += build_dmg_segment(request_crosswalk.get('date_of_birth'))
 
-        # TODO: Do we fail CER request if no servicedDate or servicedPeriod attribute? Or do we just provide the
-        # current date?
+        # TODO: If no servicedDate or servicedPeriod attributes are provided, use the current date for the request
         # TODO: If provided servicedDate value is more than 4 years in the past or more than 4 months in the future,
         # HETS will return an AAA03 = 62, we should not send the request if we have an invalid servicedDate value
         if request_data.get('servicedDate'):

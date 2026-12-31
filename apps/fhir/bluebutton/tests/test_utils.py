@@ -43,6 +43,7 @@ from apps.fhir.bluebutton.utils import (
     get_date_of_birth_from_patient_response,
     get_host_url,
     get_matching_patients,
+    get_next_isa_control_number,
     get_patient_first_and_last_name,
     get_patient_match_response_json,
     is_operation_outcome,
@@ -1246,6 +1247,12 @@ def test_build_dtp_segment(start_date: date, end_date: date, expected_result: st
     ],
 )
 def test_parse_fhir_date_succesful_cases(fhir_date_string: str, expected_result: datetime.date) -> None:
+    """Confirm we get a date object back when a valid date string is passed to parse_fhir_date
+
+    Args:
+        fhir_date_string (str): The fhir_date_string we are parsing
+        expected_result (datetime.date): The expected date result
+    """
     result = parse_fhir_date(fhir_date_string)
     assert result == expected_result
 
@@ -1270,5 +1277,18 @@ def test_parse_fhir_date_succesful_cases(fhir_date_string: str, expected_result:
     ],
 )
 def test_parse_fhir_date_unsuccesful_cases(fhir_date_string) -> None:
+    """Ensure a ValueError is raised from parse_fhir_date when an invalid input is passed
+
+    Args:
+        fhir_date_string (_type_): Test date values that should raise a ValueError
+    """
     with pytest.raises(ValueError):
         parse_fhir_date(fhir_date_string)
+
+
+def test_get_next_isa_control_number() -> None:
+    """Confirm the sqlite portion of get_next_isa_control_number will return incremented numbers.
+    Not actually used in production, that will be the postgres path of the function.
+    """
+    assert get_next_isa_control_number() == 1
+    assert get_next_isa_control_number() == 2
