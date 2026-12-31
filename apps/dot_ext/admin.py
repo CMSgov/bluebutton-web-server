@@ -126,42 +126,6 @@ class MyApplicationAdmin(admin.ModelAdmin, ExportCsvMixin):
         return obj.get_internal_application_labels()
 
 
-@admin.register(CreateNewApplication)
-class CreateNewApplicationAdmin(admin.ModelAdmin):
-    form = CreateApplicationForm
-    list_display = (
-        'name',
-        'user',
-        'client_id',
-        'created',
-        'updated',
-        'active',
-        'skip_authorization',
-        'get_internal_application_labels',
-        'allowed_auth_type',
-        'jwks_uri',
-        'part_d_eob_only',
-    )
-    list_filter = (
-        'client_type',
-        'active',
-        'skip_authorization',
-    )
-
-    search_fields = (
-        'name',
-        'user__username',
-        '=client_id',
-        'internal_application_labels__label',
-    )
-
-    raw_id_fields = ('user',)
-
-    @admin.display(description='Internal Application Labels')
-    def get_internal_application_labels(self, obj):
-        return obj.get_internal_application_labels()
-
-
 @admin.register(MyAccessToken)
 class MyAccessTokenAdmin(admin.ModelAdmin):
     list_display = (
