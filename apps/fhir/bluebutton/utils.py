@@ -1066,8 +1066,6 @@ def parse_fhir_date(fhir_date: str) -> date:
     if len(fhir_date) == 10:
         return date.fromisoformat(fhir_date)
     if 'T' in fhir_date:
-        test = fhir_date.replace('Z', '+00:00')
-        print('REPLACED: ', test)
         return datetime.fromisoformat(fhir_date.replace('Z', '+00:00')).date()
     raise ValueError(f'Unsupported date format: {fhir_date}')
 
