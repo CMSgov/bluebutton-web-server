@@ -45,6 +45,7 @@ from apps.accounts.models import UserProfile
 from apps.authorization.models import (
     DataAccessGrant,
     create_or_update_data_access_grant_client_credential_flow,
+    create_or_update_data_access_grant_smart_ticket_flow,
 )
 from apps.capabilities.models import ProtectedCapability
 from apps.constants import (
@@ -66,6 +67,7 @@ from apps.dot_ext.constants import (
     DATETIME_ISO_FORMAT,
     FEATURE_DISABLED,
     PATIENT_DATA_CANNOT_BE_FOUND,
+    REFRESH_UNTIL_EXCEEDED_ERROR,
     TOKEN_EXCHANGE_TYPE,
     UNAUTHORIZED_AUTH_CALL_TYPE_MSG,
 )
@@ -84,6 +86,7 @@ from apps.dot_ext.signals import beneficiary_authorized_application
 from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
+    create_smart_ticket_refresh_token,
     format_relationships_data,
     get_api_version_number_from_url,
     get_application_from_data,
@@ -743,10 +746,40 @@ class TokenView(DotTokenView):
                 log.info(f'No access token extension for access token id: {refresh_token.access_token_id}')
         return prior_include_samhsa, prior_part_d_eob_only
 
+    def _retrieve_prior_ticket_continuation_values(
+        self, request: HttpRequest
+    ) -> tuple[str | None, int | None, datetime | None]:
+        """For a refresh request, returns the SMART Permission Ticket revocation pointer and refresh_until stored on
+        the prior access token's extension so they carry forward to the new token. Tokens not derived from a ticket
+        (e.g. CAN or authorization_code tokens) have none of these set, so they are returned as None.
+
+        Raises:
+            InvalidGrantError: if the prior token's ticket continuation (refresh_until) has ended
+        """
+        refresh_token_str = request.POST.get('refresh_token')
+        if not refresh_token_str:
+            return None, None, None
+
+        try:
+            refresh_token = get_refresh_token_model().objects.get(token_checksum=tkn_checksum(refresh_token_str))
+            prior_extension = AccessTokenExtension.objects.get(access_token_id=refresh_token.access_token_id)
+        except ObjectDoesNotExist:
+            # oauthlib's refresh grant performs the authoritative refresh token validation
+            return None, None, None
+
+        refresh_until = prior_extension.refresh_until
+        if refresh_until is not None and refresh_until <= datetime.now(timezone.utc):
+            log.info(f'Refresh rejected; ticket continuation ended at {refresh_until.isoformat()}')
+            raise InvalidGrantError(description=REFRESH_UNTIL_EXCEEDED_ERROR)
+
+        return prior_extension.revocation_url, prior_extension.revocation_index, refresh_until
+
     @method_decorator(sensitive_post_parameters('password'))
     def post(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
         version = get_api_version_number_from_url(self.request.path_info)
         grant_type = request.POST.get('grant_type')
+        revocation_url, revocation_index, refresh_until = None, None, None
+        issue_ticket_refresh_token = False
 
         try:
             # If it is not version 3, we don't need to check that the application is in the v3_early_adopter flag,
@@ -756,6 +789,11 @@ class TokenView(DotTokenView):
                 self._validate_v3_token_call(request)
 
             app = validate_app_is_active(request)
+
+            if grant_type == REFRESH_TOKEN:
+                revocation_url, revocation_index, refresh_until = self._retrieve_prior_ticket_continuation_values(
+                    request
+                )
 
             if grant_type == 'authorization_code':
                 client_assertion = request.POST.get('client_assertion', '')
@@ -942,19 +980,25 @@ class TokenView(DotTokenView):
                         request=request, app=app, grant_type=grant_type
                     )
 
-                    # Check for required params for smart permission ticket
-                    request_validation_result = smart_perm_ticket_token_req_validator.validate_request_params()
-                    if request_validation_result:
-                        return request_validation_result
-                    # Only support v3 calls or calls having supported types
+                    # Only support v3 calls or calls having supported types. Checked first so that ticket
+                    # verification (JWKS and status list fetches) only runs for permitted calls.
                     call_allowed_result = smart_perm_ticket_token_req_validator.check_if_call_is_allowed(version)
                     if call_allowed_result:
                         return call_allowed_result
+
+                    # Check for required params, then verify the ticket and its scope, patient, continuation
+                    # and revocation claims
+                    request_validation_result = smart_perm_ticket_token_req_validator.validate_request_params()
+                    if request_validation_result:
+                        return request_validation_result
+                    revocation_url = smart_perm_ticket_token_req_validator.revocation_url
+                    revocation_index = smart_perm_ticket_token_req_validator.revocation_index
+                    refresh_until = smart_perm_ticket_token_req_validator.refresh_until
+                    issue_ticket_refresh_token = smart_perm_ticket_token_req_validator.issue_refresh_token
                     try:
                         smart_perm_ticket_jwt_validator = SmartPermissionTicketJWTValidator(
                             request=request, app=app, grant_type=grant_type
                         )
-                        # NOTE: Will need to add validation for the subject token, include patient matching in future stories
                         smart_perm_ticket_jwt_validator.authenticate_and_validate_token(
                             request.POST.get('client_assertion', '')
                         )
@@ -966,6 +1010,40 @@ class TokenView(DotTokenView):
                             },
                             status=HTTPStatus.BAD_REQUEST,
                         )
+
+                    # The ticket's patient must already have a crosswalk record, matched by MBI
+                    matching_crosswalks = list(
+                        Crosswalk.objects.filter(_user_mbi=smart_perm_ticket_token_req_validator.patient_mbi)[:2]
+                    )
+                    if len(matching_crosswalks) != 1:
+                        log_jwt_auth(
+                            request=request,
+                            app=app,
+                            auth_status='FAIL',
+                            status_code=HTTPStatus.UNAUTHORIZED,
+                            grant_type=grant_type,
+                            patient_match_found=False,
+                            patient=None,
+                            error_message=PATIENT_DATA_CANNOT_BE_FOUND,
+                        )
+                        return JsonResponse(
+                            {
+                                'status_code': HTTPStatus.UNAUTHORIZED,
+                                'message': PATIENT_DATA_CANNOT_BE_FOUND,
+                            },
+                            status=HTTPStatus.UNAUTHORIZED,
+                        )
+                    user = matching_crosswalks[0].user
+                    log_jwt_auth(
+                        request=request,
+                        app=app,
+                        auth_status='OK',
+                        status_code=HTTPStatus.OK,
+                        grant_type=grant_type,
+                        patient_match_found=True,
+                        patient=matching_crosswalks[0].fhir_id(Versions.V3),
+                    )
+                    create_or_update_data_access_grant_smart_ticket_flow(user, app, refresh_until)
                 else:
                     return JsonResponse(
                         {
@@ -1000,7 +1078,17 @@ class TokenView(DotTokenView):
                     token,
                     prior_part_d_eob_only,
                     request.session.get('auth_share_samhsa_data', True),
+                    revocation_url=revocation_url,
+                    revocation_index=revocation_index,
+                    refresh_until=refresh_until,
                 )
+
+                if grant_type == TOKEN_EXCHANGE:
+                    # Attach the ticket's beneficiary before any refresh token is derived from this token
+                    token.user_id = user.id
+                    token.save()
+                    if issue_ticket_refresh_token:
+                        create_smart_ticket_refresh_token(body, token)
 
                 if grant_type == CLIENT_CREDENTIALS:
                     refresh_token = get_refresh_token_model().objects.create(
@@ -1038,11 +1126,14 @@ class TokenView(DotTokenView):
                 app_authorized.send(sender=self, request=request, token=token)
 
                 dag_expiry = ''
-                if user_is_anb:
+                # Ticket-derived grants (token exchange, or a refresh of a token that carries refresh_until) always
+                # report their grant expiry, which never extends past the ticket's continuation.refresh_until
+                if user_is_anb or grant_type == TOKEN_EXCHANGE or refresh_until is not None:
                     try:
                         dag = DataAccessGrant.objects.get(beneficiary=token.user, application=app)
-                        if grant_type == REFRESH_TOKEN:
+                        if grant_type == REFRESH_TOKEN and user_is_anb:
                             dag.update_90_day_rolling_window()
+                        dag.cap_expiration_date(refresh_until)
                         if dag.expiration_date is not None:
                             dag_expiry = dag.expiration_date.strftime(DATETIME_ISO_FORMAT)
                     except DataAccessGrant.DoesNotExist:

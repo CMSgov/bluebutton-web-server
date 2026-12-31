@@ -55,6 +55,13 @@ class DataAccessGrant(models.Model):
         self.expiration_date = datetime.now(timezone.utc) + relativedelta(days=+90)
         self.save()
 
+    def cap_expiration_date(self, limit: datetime | None) -> None:
+        """Ensure the grant does not outlast limit (e.g. a SMART Permission Ticket's continuation.refresh_until).
+        A limit of None leaves the expiration_date unchanged."""
+        if limit is not None and (self.expiration_date is None or self.expiration_date > limit):
+            self.expiration_date = limit
+            self.save()
+
     def has_expired(self):
         if self.application.data_access_type == 'THIRTEEN_MONTH':
             if self.expiration_date:
@@ -126,6 +133,20 @@ def create_or_update_data_access_grant_client_credential_flow(user, application)
         application=application,
     )
     data_access_grant.update_90_day_rolling_window()
+    return data_access_grant
+
+
+def create_or_update_data_access_grant_smart_ticket_flow(
+    user, application, refresh_until: datetime | None
+) -> DataAccessGrant:
+    """Create or update a data access grant for the SMART Permission Ticket (token exchange) flow.
+
+    Uses the same 90-day rolling window as the client_credentials flow, capped at the ticket's
+    continuation.refresh_until so the grant never outlasts the access the patient authorized.
+    A refresh_until of None (no continuation end) leaves the 90-day window as the limit.
+    """
+    data_access_grant = create_or_update_data_access_grant_client_credential_flow(user, application)
+    data_access_grant.cap_expiration_date(refresh_until)
     return data_access_grant
 
 

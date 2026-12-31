@@ -1,5 +1,6 @@
 import os
 from base64 import b64encode
+from datetime import datetime, timezone
 from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -9,7 +10,7 @@ import pytest
 from django.http import HttpRequest
 from django.test.client import Client
 from oauth2_provider.models import get_access_token_model
-from oauthlib.oauth2.rfc6749.errors import InvalidClientError
+from oauthlib.oauth2.rfc6749.errors import InvalidClientError, InvalidGrantError
 from waffle.testutils import override_switch
 
 from apps.capabilities.models import ProtectedCapability
@@ -30,6 +31,7 @@ from apps.dot_ext.constants import (
     CLIENT_CREDENTIALS_TYPE,
     IDME_LOWER_ISS,
     PATIENT_DATA_CANNOT_BE_FOUND,
+    REFRESH_UNTIL_EXCEEDED_ERROR,
     TOKEN_EXCHANGE_TYPE,
     UNAUTHORIZED_AUTH_CALL_TYPE_MSG,
 )
@@ -173,6 +175,62 @@ class TestAuthorizeTokenEndpoint(BaseApiTest):
         )
         assert prior_include_samhsa
         assert prior_part_d_eob_only
+
+
+@pytest.mark.parametrize(
+    'refresh_until, revocation_url, revocation_index',
+    [
+        # Token not derived from a ticket (e.g. CAN): nothing to carry forward, refresh allowed
+        (None, None, None),
+        # Indefinite continuation
+        (None, 'https://trusted-issuer.org/status', 4722),
+        (datetime(2099, 1, 1, tzinfo=timezone.utc), 'https://trusted-issuer.org/status', 4722),
+    ],
+)
+@patch('apps.dot_ext.views.authorization.get_refresh_token_model')
+@patch('apps.dot_ext.models.AccessTokenExtension.objects.get')
+def test_retrieve_prior_ticket_continuation_values_carries_forward(
+    mock_access_token_extension, mock_refresh_model, refresh_until, revocation_url, revocation_index
+):
+    mock_request = MagicMock()
+    mock_request.POST = {'grant_type': 'refresh_token', 'refresh_token': 'tkn'}
+    mock_access_token_extension.return_value = AccessTokenExtension(
+        refresh_until=refresh_until, revocation_url=revocation_url, revocation_index=revocation_index
+    )
+
+    assert TokenView()._retrieve_prior_ticket_continuation_values(mock_request) == (
+        revocation_url,
+        revocation_index,
+        refresh_until,
+    )
+
+
+@patch('apps.dot_ext.views.authorization.get_refresh_token_model')
+@patch('apps.dot_ext.models.AccessTokenExtension.objects.get')
+def test_retrieve_prior_ticket_continuation_values_rejects_after_refresh_until(
+    mock_access_token_extension, mock_refresh_model
+):
+    mock_request = MagicMock()
+    mock_request.POST = {'grant_type': 'refresh_token', 'refresh_token': 'tkn'}
+    mock_access_token_extension.return_value = AccessTokenExtension(
+        refresh_until=datetime(2000, 1, 1, tzinfo=timezone.utc),
+        revocation_url='https://trusted-issuer.org/status',
+        revocation_index=4722,
+    )
+
+    with pytest.raises(InvalidGrantError) as exc_info:
+        TokenView()._retrieve_prior_ticket_continuation_values(mock_request)
+    assert exc_info.value.description == REFRESH_UNTIL_EXCEEDED_ERROR
+
+
+@patch('apps.dot_ext.views.authorization.get_refresh_token_model')
+@patch('apps.dot_ext.models.AccessTokenExtension.objects.get')
+def test_retrieve_prior_ticket_continuation_values_no_extension(mock_access_token_extension, mock_refresh_model):
+    mock_request = MagicMock()
+    mock_request.POST = {'grant_type': 'refresh_token', 'refresh_token': 'tkn'}
+    mock_access_token_extension.side_effect = AccessTokenExtension.DoesNotExist
+
+    assert TokenView()._retrieve_prior_ticket_continuation_values(mock_request) == (None, None, None)
 
 
 # we set empty GET/META/POST because get_application_from_data does not like it if a GET is missing.

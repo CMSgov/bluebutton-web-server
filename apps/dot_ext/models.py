@@ -38,6 +38,7 @@ from apps.dot_ext.constants import (
     CLIENT_CREDENTIALS_TYPE,
     JWKS_URI_CAN_NOT_BE_NULL_ALLOWED_AUTH_TYPES,
     JWKS_URI_CAN_NOT_BE_NULL_ERROR_MESSAGE,
+    TOKEN_EXCHANGE_SUPPORTED_TYPES,
     TOKEN_EXCHANGE_TYPE,
 )
 
@@ -273,6 +274,8 @@ class Application(AbstractApplication):
             allowed.append(self.GRANT_CLIENT_CREDENTIALS)
         if self.allowed_auth_type in AUTH_CODE_SUPPORTED_TYPES:
             allowed.append(self.GRANT_AUTHORIZATION_CODE)
+        if self.allowed_auth_type in TOKEN_EXCHANGE_SUPPORTED_TYPES:
+            allowed.append(TOKEN_EXCHANGE)
         return any(gt in grant_types for gt in allowed)
 
     def get_absolute_url(self):
@@ -537,6 +540,12 @@ class AccessTokenExtension(models.Model):
     updated = models.DateTimeField(auto_now=True)
     part_d_eob_only = models.BooleanField(null=False, default=False, verbose_name='Part D EOB Claims Only')
     proxy = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, editable=False, null=True)
+    # Bitstring status list pointer from a SMART Permission Ticket, used to re-check revocation
+    revocation_url = models.URLField(max_length=2048, null=True, blank=True)
+    revocation_index = models.PositiveBigIntegerField(null=True, blank=True)
+    # SMART Permission Ticket continuation.refresh_until; refresh requests are rejected after this time.
+    # Null means no limit (indefinite continuation, or a token not derived from a ticket).
+    refresh_until = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'oauth2_provider_accesstoken_extension'

@@ -1,18 +1,24 @@
 import base64
+import gzip
 import hashlib
+import json
 import os
 import secrets
 import time
 import urllib
 import uuid
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
+from unittest.mock import MagicMock, patch
 from urllib.parse import urlencode
 
 import jwt
 import pytest
 import requests
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth.models import Group
+from oauth2_provider.models import get_access_token_model, get_refresh_token_model
 from selenium import webdriver
 from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.common.by import By
@@ -20,6 +26,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.wait import WebDriverWait
 from waffle.testutils import override_switch
 
+from apps.authorization.models import DataAccessGrant
 from apps.constants import (
     CLIENT_CREDENTIALS,
     COVERAGE_SCOPE,
@@ -35,10 +42,17 @@ from apps.dot_ext.constants import (
     AUTH_CODE_TYPE,
     CLIENT_ASSERTION_TYPE_VALUE,
     CLIENT_CREDENTIALS_TYPE,
+    DATETIME_ISO_FORMAT,
     FEATURE_DISABLED,
+    PATIENT_DATA_CANNOT_BE_FOUND,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TICKET_VERIFICATION_FAILED_ERROR,
     TOKEN_EXCHANGE_TYPE,
 )
+from apps.dot_ext.models import AccessTokenExtension
+from apps.dot_ext.utils import tkn_checksum
+from apps.fhir.bluebutton.models import Crosswalk
+from apps.versions import Versions
 from apps.wellknown.views.jwks import _test_private_keys
 
 # The v3 token endpoint. This MUST be identical everywhere it appears: it is both
@@ -983,3 +997,254 @@ def test_smart_permission_ticket_integration_test_failures(
 
         assert access_token_response.status_code == expected['status_code']
         assert expected['error_description'] in access_token_response_json.values()
+
+
+def build_status_list_response(revoked_index: int | None = None) -> MagicMock:
+    """Mock response for a ticket issuer's bitstring status list (8192 entries)."""
+    bits = bytearray(1024)
+    if revoked_index is not None:
+        bits[revoked_index // 8] |= 1 << (7 - revoked_index % 8)
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.raw.read.return_value = json.dumps(
+        {'kid': 'issuer-key', 'bits': base64.urlsafe_b64encode(gzip.compress(bytes(bits))).decode()}
+    ).encode()
+    return response
+
+
+TICKET_REVOCATION_URL = 'https://issuer.example.org/.well-known/status/patient-access'
+# Signs JWTs with a key that no application has registered
+FORGED_RSA_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+FORGED_SHARED_SECRET = 'attacker-chosen-secret-that-nobody-registered-0123456789'
+
+
+def get_test_public_key():
+    """Public half of get_test_private_key, as published at the test application's jwks_uri."""
+    # get_test_private_key returns a str when JWKS_PRIVATE_KEY_PEM_RSA is set, and bytes otherwise
+    private_key_pem = get_test_private_key()
+    if isinstance(private_key_pem, str):
+        private_key_pem = private_key_pem.encode()
+    return serialization.load_pem_private_key(private_key_pem, password=None).public_key()
+
+
+def create_ticket_application(basic_user, create_capability, create_application):
+    """Creates a beneficiary (MBI 1SA0A00AA00) and a TOKEN_EXCHANGE application with the EOB scope."""
+    user = basic_user(mbi='1SA0A00AA00')
+    eob_capability = create_capability(name=EOB_SCOPE, urls=[['GET', '/v[3]/fhir/ExplanationOfBenefit[/]?$']])
+    application = create_application(
+        name='ticket-app',
+        grant_type='authorization-code',
+        user=user,
+        allowed_auth_type=TOKEN_EXCHANGE_TYPE,
+        jwks_uri='http://localhost:8000/.well-known/jwks.json',
+        client_id=TEST_APP_CLIENT_ID,
+        client_secret=TEST_APP_CLIENT_SECRET,
+    )
+    application.scope.add(eob_capability)
+    return user, application
+
+
+def build_ticket_claims(mbi: str = '1SA0-A00-AA00', continuation: dict | None = None) -> dict:
+    now = int(time.time())
+    claims = {
+        'iss': 'https://issuer.example.org',
+        'sub': 'pat-user-99120',
+        'aud': 'https://hte.cms.gov/aligned-networks',
+        'exp': now + 300,
+        'iat': now,
+        'jti': str(uuid.uuid4()),
+        'ticket_type': 'https://smarthealthit.org/permission-ticket-type/patient-self-access-v1',
+        'subject': {
+            'patient': {
+                'resourceType': 'Patient',
+                'identifier': [{'system': 'http://hl7.org/fhir/sid/us-mbi', 'value': mbi}],
+            }
+        },
+        'smart_scopes': ['patient/*.rs'],
+        'revocation': {'url': TICKET_REVOCATION_URL, 'index': 4722},
+    }
+    if continuation is not None:
+        claims['continuation'] = continuation
+    return claims
+
+
+def sign_jwt(claims: dict, key=None, algorithm: str = 'RS384') -> str:
+    """Signs with the test application's private key unless another key is given."""
+    return jwt.encode(
+        claims, key or get_test_private_key(), algorithm=algorithm, headers={'kid': TEST_APP_KID, 'typ': 'JWT'}
+    )
+
+
+def post_token_exchange(client, subject_token: str, client_assertion: str | None = None):
+    return client.post(
+        '/v3/o/token',
+        data=urlencode(
+            {
+                'grant_type': TOKEN_EXCHANGE,
+                'client_assertion_type': CLIENT_ASSERTION_TYPE_VALUE,
+                'client_assertion': client_assertion
+                or sign_jwt(construct_client_assertion_payload(TEST_APP_CLIENT_ID)),
+                'scope': EOB_SCOPE,
+                'subject_token': subject_token,
+                'subject_token_type': SUBJECT_TOKEN_TYPE_VALUE,
+            }
+        ),
+        content_type='application/x-www-form-urlencoded',
+    )
+
+
+@pytest.mark.parametrize(
+    'continuation, expect_refresh_token',
+    [
+        ({'refresh_until': 4102444800}, True),  # 2100-01-01, beyond the 90-day data access grant window
+        ({'refresh_until': int(time.time()) + 7 * 24 * 3600}, True),  # within the window, so it caps the grant
+        ({'refresh_until': None}, True),
+        (None, False),
+    ],
+)
+@pytest.mark.django_db
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('v3_endpoints', active=True)
+@override_switch('enable_smart_permission_ticket', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.requests.get')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_smart_permission_ticket_mints_access_token(
+    mock_get_signing_key,
+    mock_status_list_get,
+    continuation,
+    expect_refresh_token,
+    basic_user,
+    create_capability,
+    create_application,
+    client,
+):
+    """A verified ticket for a beneficiary with a crosswalk is exchanged for an access token whose extension
+    stores the ticket's revocation pointer and refresh_until; a refresh token is only issued with continuation."""
+    mock_get_signing_key.return_value = get_test_public_key()
+    mock_status_list_get.return_value = build_status_list_response()
+    user, application = create_ticket_application(basic_user, create_capability, create_application)
+
+    response = post_token_exchange(client, sign_jwt(build_ticket_claims(continuation=continuation)))
+    body = response.json()
+
+    assert response.status_code == HTTPStatus.OK, body
+    assert body['scope'] == EOB_SCOPE
+    assert body['patient'] == Crosswalk.objects.get(user=user).fhir_id(Versions.V3)
+    token = get_access_token_model().objects.get(token_checksum=tkn_checksum(body['access_token']))
+    assert token.user == user
+
+    expected_refresh_until = (
+        datetime.fromtimestamp(continuation['refresh_until'], tz=timezone.utc)
+        if continuation and continuation['refresh_until']
+        else None
+    )
+    extension = AccessTokenExtension.objects.get(access_token=token)
+    assert extension.revocation_url == TICKET_REVOCATION_URL
+    assert extension.revocation_index == 4722
+    assert extension.refresh_until == expected_refresh_until
+
+    # The data access grant uses the 90-day window, capped at refresh_until, and is reported in the response
+    dag = DataAccessGrant.objects.get(beneficiary=user, application=application)
+    ninety_days = datetime.now(timezone.utc) + timedelta(days=90)
+    if expected_refresh_until is not None and expected_refresh_until < ninety_days:
+        assert dag.expiration_date == expected_refresh_until
+    else:
+        assert abs(dag.expiration_date - ninety_days) < timedelta(seconds=30)
+    assert body['access_grant_expiration'] == dag.expiration_date.strftime(DATETIME_ISO_FORMAT)
+
+    assert ('refresh_token' in body) is expect_refresh_token
+    refresh_tokens = get_refresh_token_model().objects.filter(access_token=token)
+    assert refresh_tokens.count() == (1 if expect_refresh_token else 0)
+    if expect_refresh_token:
+        assert refresh_tokens.get().token == body['refresh_token']
+        assert refresh_tokens.get().user == user
+
+
+@pytest.mark.parametrize(
+    'validation_active, ticket_signer, assertion_signer, expected_message, ticket_rejected',
+    [
+        # Ticket signed with a key that is not published at the application's jwks_uri
+        (True, (FORGED_RSA_KEY, 'RS384'), None, TICKET_VERIFICATION_FAILED_ERROR, True),
+        # Valid ticket presented with a client assertion signed by an unregistered key
+        (True, None, (FORGED_RSA_KEY, 'RS384'), 'Bad request', False),
+        # Fails closed: validation disabled rejects even correctly signed requests
+        (False, None, None, TICKET_VERIFICATION_FAILED_ERROR, True),
+        # Fails closed: validation disabled rejects the forged shared-secret JWTs that were previously accepted
+        (
+            False,
+            (FORGED_SHARED_SECRET, 'HS256'),
+            (FORGED_SHARED_SECRET, 'HS256'),
+            TICKET_VERIFICATION_FAILED_ERROR,
+            True,
+        ),
+    ],
+)
+@pytest.mark.django_db
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('v3_endpoints', active=True)
+@override_switch('enable_smart_permission_ticket', active=True)
+@patch('apps.dot_ext.validators.requests.get')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_smart_permission_ticket_unverified_request_mints_no_token(
+    mock_get_signing_key,
+    mock_status_list_get,
+    validation_active,
+    ticket_signer,
+    assertion_signer,
+    expected_message,
+    ticket_rejected,
+    basic_user,
+    create_capability,
+    create_application,
+    client,
+):
+    """A token exchange whose ticket or client assertion cannot be verified, or that arrives while
+    smart_permission_ticket_validation is off, is rejected without issuing any token or data access grant."""
+    mock_get_signing_key.return_value = get_test_public_key()
+    mock_status_list_get.return_value = build_status_list_response()
+    user, application = create_ticket_application(basic_user, create_capability, create_application)
+
+    ticket_claims = build_ticket_claims(continuation={'refresh_until': None})
+    assertion_claims = construct_client_assertion_payload(TEST_APP_CLIENT_ID)
+    subject_token = sign_jwt(ticket_claims, *ticket_signer) if ticket_signer else sign_jwt(ticket_claims)
+    client_assertion = sign_jwt(assertion_claims, *assertion_signer) if assertion_signer else None
+
+    with override_switch('smart_permission_ticket_validation', active=validation_active):
+        response = post_token_exchange(client, subject_token, client_assertion)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert expected_message in response.json().values()
+    assert not get_access_token_model().objects.exists()
+    assert not get_refresh_token_model().objects.exists()
+    assert not DataAccessGrant.objects.filter(beneficiary=user, application=application).exists()
+    if ticket_rejected:
+        # Nothing from an unverified ticket is acted on, including its revocation url
+        mock_status_list_get.assert_not_called()
+    if not validation_active:
+        mock_get_signing_key.assert_not_called()
+
+
+@pytest.mark.django_db
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
+@override_switch('v3_endpoints', active=True)
+@override_switch('enable_smart_permission_ticket', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.requests.get')
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_smart_permission_ticket_unknown_patient_returns_401(
+    mock_get_signing_key, mock_status_list_get, basic_user, create_capability, create_application, client
+):
+    """A verified ticket whose MBI has no crosswalk record does not mint a token."""
+    mock_get_signing_key.return_value = get_test_public_key()
+    mock_status_list_get.return_value = build_status_list_response()
+    create_ticket_application(basic_user, create_capability, create_application)
+
+    response = post_token_exchange(client, sign_jwt(build_ticket_claims(mbi='9ZZ9ZZ9ZZ99')))
+
+    assert response.status_code == HTTPStatus.UNAUTHORIZED
+    assert response.json()['message'] == PATIENT_DATA_CANNOT_BE_FOUND
+    assert not get_access_token_model().objects.exists()
