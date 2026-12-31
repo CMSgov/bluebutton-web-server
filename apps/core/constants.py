@@ -4,6 +4,8 @@ WAFFLE_FEATURE_SWITCHES = (
     ('enable_auditevents', False, 'This enables the AuditEvent endpoint and the associated supporting elements.'),
     ('enable_swaggerui', True, 'This enables a page for the openapi docs and a link to the page from the main page.'),
     ('enable_testclient', True, 'This enables the test client.'),
+    ('enable_v1', True, 'This enables v1 API endpoints.'),
+    ('enable_v2', True, 'This enables v2 API endpoints.'),
     ('expire_grant_endpoint', True, 'This enables the /v<1/2>/o/expire_authenticated_user/<patient_id>/ endpoint.'),
     ('login', True, 'This enables login related URLs and code. See apps/accounts/urls.py file for more info.'),
     ('logout', True, 'This enables logout related URLs and code. See apps/accounts/urls.py file for more info.'),
@@ -47,5 +49,15 @@ WAFFLE_FEATURE_SWITCHES = (
         'enable_jwt_sbx_settings',
         True,
         'This allows users in the sandbox account management UI to set JWKs and allowed auth type settings on their apps.',
+    ),
+    (
+        'enable_smart_permission_ticket',
+        True,
+        'This enables the IAS smart permission ticket flow.',
+    ),
+    (
+        'smart_permission_ticket_validation',
+        True,
+        'Are we verifying JWT properties and signatures on smart_permission_ticket flow',
     ),
 )

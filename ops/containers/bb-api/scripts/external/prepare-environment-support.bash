@@ -293,6 +293,19 @@ configure_slsx () {
         add_mask_if_codebuild "$DJANGO_USER_ID_ITERATIONS"
         export DJANGO_PASSWORD_HASH_ITERATIONS=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/django_password_hash_iterations --query 'SecretString' --output text)
         add_mask_if_codebuild "$DJANGO_PASSWORD_HASH_ITERATIONS"
+        # TODO: When we have the sandbox info for HETS, we'll likely need to separate these out into their own conditional block
+        export HETS_NPI=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_npi --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_NPI"
+        export HETS_SUBMITTER_ID=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_submitter_id --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_SUBMITTER_ID"
+        export HETS_MIME_URL=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_mime_url --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_MIME_URL"
+
+        export HETS_CERT_PEM_B64=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_cert_pem_b64 --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_CERT_PEM_B64"
+        export HETS_KEY_B64=$(aws secretsmanager get-secret-value --secret-id /bb2/test/app/hets_key_b64 --query 'SecretString' --output text)
+        add_mask_if_codebuild "$HETS_KEY_B64"
+
         export DJANGO_MEDICARE_SLSX_REDIRECT_URI="http://localhost:8000/mymedicare/sls-callback"
         # The client id is the same for both imp and test
         export DJANGO_SLSX_CLIENT_ID="bb2api"
@@ -301,6 +314,7 @@ configure_slsx () {
         export DJANGO_SLSX_SIGNOUT_ENDPOINT="https://${sls}.medicare.gov/sso/signout"
         export DJANGO_SLSX_HEALTH_CHECK_ENDPOINT="https://${sls}.accounts.cms.gov/health"
         export DJANGO_SLSX_USERINFO_ENDPOINT="https://${sls}.accounts.cms.gov/v1/users"
+        export DJANGO_SLSX_RELATIONSHIPS_ENDPOINT="https://${sls}.medicare.gov/account/api/proxy/relationship?my-position=user"
         # SSL verify for internal endpoints can't currently use SSL verification (this may change in the future)
         export DJANGO_SLSX_VERIFY_SSL_INTERNAL="False"
         export DJANGO_SLSX_VERIFY_SSL_EXTERNAL="True"
@@ -315,13 +329,21 @@ configure_slsx () {
 }
 
 # Needed to add this for Asymmetric Auth and CAN integration tests. 
+# The generation of keypairs is necessary here for cross process functionality
+# apps/wellknown/views/jwks.py does generate a key of its own if the JWKS keys are unset, but those only live in the memory of the process that created it
+# This is needed to work around those cases as it will set the key before the stack is up
 configure_integration_credentials_if_local () {
     if [[ "${TARGET_ENV}" == "local" || "${TARGET_ENV}" == "codebuild" ]]; then
-            if [ -z "${JWKS_PRIVATE_KEY_PEM}" ]; then
-                export JWKS_PRIVATE_KEY_PEM=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 2>/dev/null)
-                add_mask_if_codebuild "$JWKS_PRIVATE_KEY_PEM"
+            # Deployed environments (test, sandbox, prod) get these from AWS Secrets Manager instead.
+            if [ -z "${JWKS_PRIVATE_KEY_PEM_RSA}" ]; then
+                export JWKS_PRIVATE_KEY_PEM_RSA=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 2>/dev/null)
+                add_mask_if_codebuild "$JWKS_PRIVATE_KEY_PEM_RSA"
             fi
-            echo "✅ generating local JWKS keypair"
+            if [ -z "${JWKS_PRIVATE_KEY_PEM_EC}" ]; then
+                export JWKS_PRIVATE_KEY_PEM_EC=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 2>/dev/null)
+                add_mask_if_codebuild "$JWKS_PRIVATE_KEY_PEM_EC"
+            fi
+            echo "✅ generating local JWKS keypairs"
         if [ "${CAN_INTEGRATION_TEST}" == "true" ]; then
             export CLEAR_CLIENT_SECRET=$(aws secretsmanager get-secret-value --secret-id csp/clear_client_secret --query 'SecretString' --output text)
             add_mask_if_codebuild "$CLEAR_CLIENT_SECRET"

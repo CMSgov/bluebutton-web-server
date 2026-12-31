@@ -38,7 +38,7 @@
         </search>
         <change>
           <condition value="excludeInternalApps">
-            <set token="appNameExpr">message.app_name!="TestApp" AND message.app_name!="new-relic"</set>
+            <set token="appNameExpr">message.app_name!="TestApp" AND message.app_name!="new-relic" AND message.app_name!="datadog"</set>
           </condition>
           <condition>
             <set token="appNameExpr">message.app_name="$value$"</set>
@@ -708,7 +708,7 @@
       <chart>
         <title>API + Non-API Result Codes Over Time Range</title>
         <search>
-          <query>env=$bbEnvLabel$ message.app_name!="TestApp" AND message.app_name!="new-relic" message.path!="/health*" | search "message.ip_addr"="*" | spath output=code path="message.response_code" | table code | stats count by code</query>
+          <query>env=$bbEnvLabel$ message.app_name!="TestApp" AND message.app_name!="new-relic" AND message.app_name!="datadog" message.path!="/health*" | search "message.ip_addr"="*" | spath output=code path="message.response_code" | table code | stats count by code</query>
           <earliest>$t_local.earliest$</earliest>
           <latest>$t_local.latest$</latest>
         </search>

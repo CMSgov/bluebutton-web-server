@@ -57,15 +57,17 @@ from apps.constants import (
     HHS_SERVER_LOGNAME_FMT,
     OPENID_SCOPE,
     REFRESH_TOKEN,
+    TOKEN_EXCHANGE,
     USER_TYPE_ALIGNED_NETWORKS_BENEFICIARY,
 )
 from apps.dot_ext.constants import (
-    APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE,
-    ASYMMETRIC_AUTH_DISABLED,
     AUDIT_EVENT_SCOPE_ERROR_MESSAGE,
     CLIENT_CREDENTIALS_TYPE,
     DATETIME_ISO_FORMAT,
+    FEATURE_DISABLED,
     PATIENT_DATA_CANNOT_BE_FOUND,
+    TOKEN_EXCHANGE_TYPE,
+    UNAUTHORIZED_AUTH_CALL_TYPE_MSG,
 )
 from apps.dot_ext.forms import SimpleAllowForm
 from apps.dot_ext.loggers import (
@@ -82,6 +84,7 @@ from apps.dot_ext.signals import beneficiary_authorized_application
 from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
+    format_relationships_data,
     get_api_version_number_from_url,
     get_application_from_data,
     get_application_from_meta,
@@ -98,6 +101,8 @@ from apps.dot_ext.validators import (
     AsymmetricAuthTokenRequestValidator,
     CMSAlignedNetworksJWTValidator,
     CMSAlignedNetworksTokenRequestValidator,
+    SmartPermissionTicketJWTValidator,
+    SmartPermissionTicketTokenRequestValidator,
 )
 from apps.fhir.bluebutton.exceptions import UpstreamServerException
 from apps.fhir.bluebutton.models import Crosswalk, hash_id_value
@@ -105,8 +110,8 @@ from apps.fhir.bluebutton.utils import (
     extract_fhir_id_from_patient,
     extract_mbi_from_patient,
     get_ip_from_request,
+    get_matching_patients,
     get_patient_match_response_json,
-    is_patient_match_found,
 )
 from apps.fhir.constants import IDI_MATCH_ENDPOINT
 from apps.fhir.server.settings import fhir_settings
@@ -221,7 +226,14 @@ class AuthorizationView(DotAuthorizationView):
 
     def get_context_data(self, **kwargs):
         if self.version == Versions.V3:
+            if 'user_relationships' in self.request.session and self.request.session['user_relationships']:
+                self.request.session['user_relationships'] = format_relationships_data(
+                    self.request.session['user_relationships']
+                )
+                kwargs['primaryUser'] = self.request.session['user_relationships'][0]
+                kwargs['relationships'] = self.request.session['user_relationships']
             kwargs['beneficiary_name'] = self.request.beneficiary_name
+
             scopes_from_request = kwargs.get('scopes', [])
             application_scopes = list(
                 ProtectedCapability.objects.filter(Q(application=self.application))
@@ -343,10 +355,11 @@ class AuthorizationView(DotAuthorizationView):
                 status=HTTPStatus.BAD_REQUEST,
             )
 
-        if self.application.allowed_auth_type == CLIENT_CREDENTIALS_TYPE:
-            error_message = APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE.format(
-                self.application.name
-            )
+        if (
+            self.application.allowed_auth_type == CLIENT_CREDENTIALS_TYPE
+            or self.application.allowed_auth_type == TOKEN_EXCHANGE_TYPE
+        ):
+            error_message = UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(self.application.name)
             return JsonResponse(
                 {'status_code': HTTPStatus.FORBIDDEN, 'message': error_message},
                 status=HTTPStatus.FORBIDDEN,
@@ -446,6 +459,15 @@ class AuthorizationView(DotAuthorizationView):
         share_samhsa_log_str = ''
         if self.version == Versions.V3:
             user_approves_sharing_samhsa_data = form.cleaned_data.get('share_samhsa_data')
+            # TODO: Send the data of the selected user to the form
+            """
+            if 'user_relationships' in self.request.session:
+                # -1 because index 0 is the primary user, self.request.user
+                patient_index = form.cleaned_data.get('patient_index') - 1
+                if (patient_index is not None and patient_index != -1):
+                    user_from_page = self.request.session['user_relationships'][form.cleaned_data.get('patient_index')]
+                    #TODO: using this value, find the account of that user
+            """
             if application.part_d_eob_only:
                 user_approves_sharing_samhsa_data = True
             share_samhsa_log_str = 'True' if user_approves_sharing_samhsa_data else 'False'
@@ -617,7 +639,7 @@ class ApprovalView(AuthorizationView):
         if hasattr(self, 'oauth2_data'):
             application = self.oauth2_data.get('application', None)
             if application is not None:
-                approval.application = self.oauth2_data.get('application', None)
+                approval.application = application
                 approval.save()
 
         # Set auth_uuid after super() return
@@ -679,6 +701,7 @@ class TokenView(DotTokenView):
                 firstname='',
                 lastname='',
                 email='',
+                date_of_birth=None,
                 fhir_id_v2=None,
                 fhir_id_v3=fhir_id_v3,
                 user_id_type='M',
@@ -739,12 +762,8 @@ class TokenView(DotTokenView):
                 client_assertion_type = request.POST.get('client_assertion_type', '')
                 has_asymmetric_params = bool(client_assertion_type or client_assertion)
 
-                if app.allowed_auth_type == 'CLIENT_CREDENTIALS':
-                    error_message = (
-                        APPLICATION_HAS_CLIENT_CREDENTIALS_ENABLED_NON_CLIENT_CREDENTIALS_AUTH_CALL_MADE.format(
-                            app.name
-                        )
-                    )
+                if app.allowed_auth_type == CLIENT_CREDENTIALS_TYPE or app.allowed_auth_type == TOKEN_EXCHANGE_TYPE:
+                    error_message = UNAUTHORIZED_AUTH_CALL_TYPE_MSG.format(app.name)
                     return JsonResponse(
                         {'status_code': HTTPStatus.FORBIDDEN, 'message': error_message},
                         status=HTTPStatus.FORBIDDEN,
@@ -800,7 +819,7 @@ class TokenView(DotTokenView):
                         return JsonResponse(
                             {
                                 'status_code': HTTPStatus.FORBIDDEN,
-                                'message': ASYMMETRIC_AUTH_DISABLED,
+                                'message': FEATURE_DISABLED.format('Asymmetric Authentication'),
                             },
                             status=HTTPStatus.FORBIDDEN,
                         )
@@ -862,36 +881,43 @@ class TokenView(DotTokenView):
                         headers=headers,
                         method='POST',
                     )
-                    patient_match_found, patient = is_patient_match_found(patient_bundle)
-
-                    if patient_match_found and patient:
+                    # We do not allow multiple patient matches for client_credentials flow, so we pass False here
+                    matched_patients = get_matching_patients(
+                        response_json=patient_bundle, accept_multiple_patients=False
+                    )
+                    if matched_patients:
+                        # Take the first patient from the list of matching patients. Note
+                        # that there should only be one matching patient for client_credentials
+                        patient = matched_patients[0]
                         mbi = extract_mbi_from_patient(patient)
                         fhir_id = extract_fhir_id_from_patient(patient)
                         user = self._create_or_retrieve_user(mbi, fhir_id, request)
                         # Log successful patient match
+                        # patient, csp, and patient_match_found are added here for metrics calculations
                         log_jwt_auth(
                             request=request,
                             app=app,
                             auth_status='OK',
                             status_code=HTTPStatus.OK,
                             grant_type=grant_type,
-                            csp_issuer=csp_issuer,
-                            patient_match_found=patient_match_found,
-                            fhir_id=fhir_id,
+                            csp=csp_issuer,
+                            patient_match_found=True,
+                            patient=fhir_id,
                         )
 
                         create_or_update_data_access_grant_client_credential_flow(user, app)
                     else:
                         # Log unsuccessful patient match
+                        # patient, csp, and patient_match_found are added here for metrics calculations
                         log_jwt_auth(
                             request=request,
                             app=app,
                             auth_status='FAIL',
                             status_code=HTTPStatus.UNAUTHORIZED,
                             grant_type=grant_type,
-                            csp_issuer=csp_issuer,
-                            patient_match_found=patient_match_found,
-                            fhir_id=None,
+                            csp=csp_issuer,
+                            patient_match_found=False,
+                            patient=None,
                             error_message=PATIENT_DATA_CANNOT_BE_FOUND,
                         )
                         # We return a 401 here because the token request wasn't authorized since we couldn't verify a single patient
@@ -909,6 +935,44 @@ class TokenView(DotTokenView):
                             'message': 'Bad request',
                         },
                         status=HTTPStatus.BAD_REQUEST,
+                    )
+            elif grant_type == TOKEN_EXCHANGE:
+                if waffle.switch_is_active('enable_smart_permission_ticket'):
+                    smart_perm_ticket_token_req_validator = SmartPermissionTicketTokenRequestValidator(
+                        request=request, app=app, grant_type=grant_type
+                    )
+
+                    # Check for required params for smart permission ticket
+                    request_validation_result = smart_perm_ticket_token_req_validator.validate_request_params()
+                    if request_validation_result:
+                        return request_validation_result
+                    # Only support v3 calls or calls having supported types
+                    call_allowed_result = smart_perm_ticket_token_req_validator.check_if_call_is_allowed(version)
+                    if call_allowed_result:
+                        return call_allowed_result
+                    try:
+                        smart_perm_ticket_jwt_validator = SmartPermissionTicketJWTValidator(
+                            request=request, app=app, grant_type=grant_type
+                        )
+                        # NOTE: Will need to add validation for the subject token, include patient matching in future stories
+                        smart_perm_ticket_jwt_validator.authenticate_and_validate_token(
+                            request.POST.get('client_assertion', '')
+                        )
+                    except Exception:
+                        return JsonResponse(
+                            {
+                                'status_code': HTTPStatus.BAD_REQUEST,
+                                'message': 'Bad request',
+                            },
+                            status=HTTPStatus.BAD_REQUEST,
+                        )
+                else:
+                    return JsonResponse(
+                        {
+                            'status_code': HTTPStatus.FORBIDDEN,
+                            'message': FEATURE_DISABLED.format('Smart Permission Ticket'),
+                        },
+                        status=HTTPStatus.FORBIDDEN,
                     )
         except (InvalidClientError, InvalidGrantError, InvalidRequestError) as error:
             return json_response_from_oauth2_error(error)

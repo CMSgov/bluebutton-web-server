@@ -48,6 +48,8 @@ def get_response_json(resource_file_name):
     return resource
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class FHIRResourcesReadSearchTest(BaseApiTest):
     def setUp(self):
         # create read and write capabilities
@@ -1142,6 +1144,37 @@ def test_call_eob_v3_ensure_DDPS_source_is_added_even_with_different_tag_and_sou
     assert 'NCH' not in response.json()['link'][0]['url']
     assert 'NationalClaimsHistory' not in response.json()['link'][0]['url']
     assert '_source=DDPS' in response.json()['link'][0]['url']
+
+
+@pytest.mark.integration
+@override_switch('v3_endpoints', active=True)
+@pytest.mark.parametrize(
+    'profile',
+    [
+        'http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Pharmacy-Basis',
+        'https://bluebutton.cms.gov/fhir/StructureDefinition/CMS-ExplanationOfBenefit-Inpatient-Institutional,'
+        'http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Pharmacy-Basis',
+    ],
+)
+def test_call_eob_v3_profile_param_is_passed_to_bfd(create_token, client, profile) -> None:
+    """Ensure the _profile parameter (including comma-separated OR values) is forwarded to BFD
+    on a v3 EOB search, and that the resulting EOBs match the requested profiles.
+    """
+    access_token = create_token(scope='patient/ExplanationOfBenefit.rs patient/Patient.rs patient/Coverage.rs profile')
+
+    response = client.get(
+        reverse(SEARCH_EOB_URLS[Versions.V3]),
+        {'_profile': profile},
+        HTTP_AUTHORIZATION='Bearer %s' % access_token,
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    body = response.json()
+    assert '_profile=' in body['link'][0]['url']
+    requested = {p.split('|')[0] for p in profile.split(',')}
+    for entry in body.get('entry', []):
+        returned = {p.split('|')[0] for p in entry['resource'].get('meta', {}).get('profile', [])}
+        assert returned & requested
 
 
 # Commenting out until the migrations in the BB2-5239 PR have been applied in test, as that should allow

@@ -1,11 +1,13 @@
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from http import HTTPStatus
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from dateutil.relativedelta import relativedelta
 from django.test import RequestFactory, TestCase
 from oauthlib.oauth2.rfc6749.errors import InvalidClientError
 
@@ -22,6 +24,7 @@ from apps.dot_ext.utils import (
     check_can_token_scope_for_audit_event_scopes,
     check_session_and_create_access_token_extension,
     create_authorization_header,
+    format_relationships_data,
     get_api_version_number_from_url,
     log_jwt_auth,
     remove_application_user_pair_tokens_data_access,
@@ -268,7 +271,7 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
     [
         # Test auth_status success with some input params and the rest default vals
         # Uses authorization_code for grant_type to represent asymmetric auth
-        # Should prduce a logging level of info
+        # Should produce a logging level of info
         (
             {
                 'request': SimpleNamespace(path='/v3/o/token'),
@@ -284,12 +287,8 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'app_id': 42,
                 'app_name': 'test',
                 'app_client_id': 'client-id',
-                'patient_match_found': None,
-                'error_message': None,
-                'csp': None,
-                'patient': None,
                 'path': '/v3/o/token',
-                'type': 'Authentication:jwt',
+                'type': 'request_response_middleware',
                 'status_code': HTTPStatus.OK,
             },
         ),
@@ -311,12 +310,8 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'app_id': 42,
                 'app_name': 'test',
                 'app_client_id': 'client-id',
-                'patient_match_found': None,
-                'error_message': None,
-                'csp': None,
-                'patient': None,
                 'path': '/v3/o/token',
-                'type': 'Authentication:jwt',
+                'type': 'request_response_middleware',
                 'status_code': HTTPStatus.BAD_REQUEST,
             },
         ),
@@ -331,10 +326,10 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'grant_type': 'client_credentials',
                 'auth_status': 'OK',
                 'error_message': 'Malformed JWT',
-                'log_type': 'Authentication:jwt',
-                'csp_issuer': 'CLEAR',
+                'log_type': 'request_response_middleware',
+                'csp': 'CLEAR',
                 'patient_match_found': True,
-                'fhir_id': '123456',
+                'patient': '123456',
             },
             'INFO',
             {
@@ -348,7 +343,7 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'csp': 'CLEAR',
                 'patient': '123456',
                 'path': '/v3/o/token',
-                'type': 'Authentication:jwt',
+                'type': 'request_response_middleware',
                 'status_code': HTTPStatus.OK,
             },
         ),
@@ -363,10 +358,10 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'grant_type': 'client_credentials',
                 'auth_status': 'FAIL',
                 'error_message': 'Malformed JWT',
-                'log_type': 'Authentication:jwt',
-                'csp_issuer': 'CLEAR',
+                'log_type': 'request_response_middleware',
+                'csp': 'CLEAR',
                 'patient_match_found': False,
-                'fhir_id': '123456',
+                'patient': '123456',
             },
             'WARNING',
             {
@@ -380,7 +375,7 @@ def test_build_jwks_urls_returns_lower_environment(settings) -> None:
                 'csp': 'CLEAR',
                 'patient': '123456',
                 'path': '/v3/o/token',
-                'type': 'Authentication:jwt',
+                'type': 'request_response_middleware',
                 'status_code': HTTPStatus.UNAUTHORIZED,
             },
         ),
@@ -457,3 +452,88 @@ def test_validate_symmetric_client_secret(post_data, headers, expected_result):
 
     assert passed_validation is expected_result['passed']
     assert error_message == expected_result['message']
+
+
+two_months_later = datetime.now(timezone.utc) + relativedelta(months=2)
+formatted_date = two_months_later.strftime('%m-%d-%Y')
+two_months_later_timestamp = float(two_months_later.timestamp())
+date_text = 'Authorization ends ' + formatted_date
+
+
+@pytest.mark.parametrize(
+    'user_relationships, expected_result',
+    [
+        # single user, no expiry to format
+        (
+            [
+                {
+                    'beneFirstName': 'Jane',
+                    'beneLastName': 'Smith',
+                    'createdTime': 1794602487,
+                    'expiresAt': None,
+                    'id': '1404f7a1-c33f-480e-9925-23a34b1f7ce5',
+                    'proxyType': 'caregiver',
+                    'role': 'full',
+                    'roleLevel': 90,
+                    'scopes': ['enrollment'],
+                    'status': 'active',
+                    'updatedTime': 1794602487,
+                    'userFirstName': 'John',
+                    'userLastName': 'Smith',
+                }
+            ],
+            {'beneFirstName': 'Jane', 'formatted_expires_at': ''},
+        ),
+        # single user, black text
+        (
+            [
+                {
+                    'beneFirstName': 'Jane',
+                    'beneLastName': 'Smith',
+                    'createdTime': 1794602487,
+                    'expiresAt': 1294602487,
+                    'id': '1404f7a1-c33f-480e-9925-23a34b1f7ce5',
+                    'proxyType': 'caregiver',
+                    'role': 'full',
+                    'roleLevel': 90,
+                    'scopes': ['enrollment'],
+                    'status': 'active',
+                    'updatedTime': 1794602487,
+                    'userFirstName': 'John',
+                    'userLastName': 'Smith',
+                }
+            ],
+            {'beneFirstName': 'Jane', 'formatted_expires_at': 'Authorization Expired'},
+        ),
+        # single user, expired
+        (
+            [
+                {
+                    'beneFirstName': 'Jane',
+                    'beneLastName': 'Smith',
+                    'createdTime': 1794602487,
+                    'expiresAt': two_months_later_timestamp,
+                    'id': '1404f7a1-c33f-480e-9925-23a34b1f7ce5',
+                    'proxyType': 'caregiver',
+                    'role': 'full',
+                    'roleLevel': 90,
+                    'scopes': ['enrollment'],
+                    'status': 'active',
+                    'updatedTime': 1794602487,
+                    'userFirstName': 'John',
+                    'userLastName': 'Smith',
+                }
+            ],
+            {'beneFirstName': 'Jane', 'formatted_expires_at': date_text},
+        ),
+    ],
+)
+def test_format_relationships_data(user_relationships, expected_result):
+    """
+    Test successful and unsuccessful outcomes of format_relationships_data
+    """
+
+    formatted_relationships = format_relationships_data(user_relationships)
+
+    assert formatted_relationships[0]['beneFirstName'] == expected_result['beneFirstName']
+    assert formatted_relationships[0]['formatted_expires_at'] == expected_result['formatted_expires_at']

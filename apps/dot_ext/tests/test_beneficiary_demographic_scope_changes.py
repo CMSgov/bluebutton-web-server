@@ -18,6 +18,8 @@ from apps.dot_ext.utils import tkn_checksum
 from apps.test import BaseApiTest
 
 
+@override_switch('enable_v1', active=True)
+@override_switch('enable_v2', active=True)
 class TestBeneficiaryDemographicScopesChanges(BaseApiTest):
     @override_switch('require-scopes', active=True)
     def _authorize_and_request_token(self, payload, application):

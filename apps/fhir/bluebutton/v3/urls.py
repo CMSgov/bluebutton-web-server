@@ -1,8 +1,9 @@
 from django.contrib import admin
-from django.urls import re_path
+from django.urls import path, re_path
 from waffle.decorators import waffle_switch
 
 from apps.fhir.bluebutton.views.audit_event import AuditEventView, ReadViewAuditEventView
+from apps.fhir.bluebutton.views.coverage_eligibility_request import CoverageEligibilityRequestView
 from apps.fhir.bluebutton.views.insurancecard import DigitalInsuranceCardView
 from apps.fhir.bluebutton.views.read import (
     ReadViewCoverage,
@@ -18,6 +19,14 @@ from apps.fhir.bluebutton.views.search import (
 admin.autodiscover()
 
 urlpatterns = [
+    # HETS Endpoint, no re_path as we only will accept this URL exactly
+    # Placed here as otherwise the Coverage re_path would grab the request and the CoverageEligibilityRequest
+    # endpoint would not be reached
+    path(
+        'CoverageEligibilityRequest/$submit',
+        waffle_switch('v3_endpoints')(CoverageEligibilityRequestView.as_view()),
+        name='bb_oauth_fhir_coverage_eligibility_request',
+    ),
     # C4DIC
     # Digital Insurance Card View
     re_path(

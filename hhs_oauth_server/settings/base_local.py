@@ -79,6 +79,8 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'apps.dot_ext.throttling.ThrottleMiddleware',
     'waffle.middleware.WaffleMiddleware',
+    'hhs_oauth_server.middleware.V1EndpointsMiddleware',
+    'hhs_oauth_server.middleware.V2EndpointsMiddleware',
     'apps.dot_ext.middleware.AuthorizationViewMiddleware',
     # AxesMiddleware should be the last middleware in the MIDDLEWARE list.
     # It only formats user lockout messages and renders Axes lockout responses
@@ -173,7 +175,7 @@ if env('ENV_SPECIFIC_APPS', default=False):
     INSTALLED_APPS += env('ENV_SPECIFIC_APPS')
 
 LOGIN_REDIRECT_URL = '/'
-LOGIN_URL = '/v1/accounts/login'
+LOGIN_URL = '/v2/accounts/login'
 LOGOUT_REDIRECT_URL = '/'
 
 ROOT_URLCONF = 'hhs_oauth_server.urls'
@@ -593,7 +595,6 @@ SLSX_RELATIONSHIPS_ENDPOINT = env(
     'DJANGO_SLSX_RELATIONSHIPS_ENDPOINT',
     default='https://test.medicare.gov/account/api/proxy/relationship?my-position=user',
 )
-
 # SSL verify for internal endpoints can't currently use SSL verification (this may change in the future)
 SLSX_VERIFY_SSL_INTERNAL = env.bool('DJANGO_SLSX_VERIFY_SSL_INTERNAL', default=False)
 SLSX_VERIFY_SSL_EXTERNAL = env.bool('DJANGO_SLSX_VERIFY_SSL_EXTERNAL', default=False)
@@ -616,6 +617,14 @@ MEDICARE_ERROR_MSG = 'An error occurred connecting to medicare.gov account'
 
 # Change these for production
 USER_ID_SALT = env('DJANGO_USER_ID_SALT', default='6E6F747468657265616C706570706572')
+
+# HETS related env vars
+HETS_NPI = env('HETS_NPI', default=None)
+HETS_SUBMITTER_ID = env('HETS_SUBMITTER_ID', default=None)
+HETS_MIME_URL = env('HETS_MIME_URL', default=None)
+HETS_CERT_PEM_B64 = env('HETS_CERT_PEM_B64', default=None)
+HETS_KEY_B64 = env('HETS_KEY_B64', default=None)
+
 
 # Check type for cases where this is an INT in local development
 iterations = env.int('DJANGO_USER_ID_ITERATIONS', default=None)

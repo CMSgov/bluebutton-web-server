@@ -38,8 +38,8 @@
         </search>
         <change>
           <condition value="excludeInternalApps">
-            <set token="authAppNameExpr">message.auth_app_name!="TestApp" AND message.auth_app_name!="new-relic"</set>
-            <set token="authApplicationNameExpr">message.application.name!="TestApp" AND message.application.name!="new-relic"</set>
+            <set token="authAppNameExpr">message.auth_app_name!="TestApp" AND message.auth_app_name!="new-relic" AND message.auth_app_name!="datadog"</set>
+            <set token="authApplicationNameExpr">message.application.name!="TestApp" AND message.application.name!="new-relic" AND message.application.name!="datadog"</set>
           </condition>
           <condition>
             <set token="authAppNameExpr">message.auth_app_name="$value$"</set>
