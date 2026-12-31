@@ -48,6 +48,7 @@ from apps.fhir.bluebutton.utils import (
     is_operation_outcome,
     mask_with_this_url,
     notNone,
+    parse_fhir_date,
     prepend_q,
     valid_patient_read_or_search_call,
     validate_query_parameters,
@@ -1231,3 +1232,43 @@ def test_build_dtp_segment(start_date: date, end_date: date, expected_result: st
     result = build_dtp_segment(start_date, end_date)
     assert result == expected_result
     assert result[-1] == '~'
+
+
+@pytest.mark.parametrize(
+    'fhir_date_string, expected_result',
+    [
+        # Case with date and time info
+        ('2026-12-31T00:00:00', date(2026, 12, 31)),
+        # Case with just date
+        ('2026-12-31', date(2026, 12, 31)),
+        # Case with date, time, and timezone info
+        ('2026-12-31T16:28:00.123456+00:00', date(2026, 12, 31)),
+    ],
+)
+def test_parse_fhir_date_succesful_cases(fhir_date_string: str, expected_result: datetime.date) -> None:
+    result = parse_fhir_date(fhir_date_string)
+    assert result == expected_result
+
+
+@pytest.mark.parametrize(
+    'fhir_date_string',
+    [
+        # Case with date and time info, but separated by a space, not T
+        ('2026-12-31 00:00:00'),
+        # Case with year and month
+        ('2026-12'),
+        # Case with just year
+        ('2026'),
+        # Non string input - list
+        (['2026-12-31']),
+        # Non string input - dictionary
+        ({'date': '2026-12-31'}),
+        # Non string input - int
+        (2026),
+        # Non string input - None
+        (None),
+    ],
+)
+def test_parse_fhir_date_unsuccesful_cases(fhir_date_string) -> None:
+    with pytest.raises(ValueError):
+        parse_fhir_date(fhir_date_string)
