@@ -1117,7 +1117,6 @@ def build_isa_segment(control_num: int, datetime_of_request: datetime) -> str:
     """
     submitter_id = settings.HETS_SUBMITTER_ID
     # The submitter ID must be exactly 15 characters, add padding to ensure it is
-    # TODO: Make 15 a constant
     # TODO: Probably need error handling if submitter_id is none for any reason, would raise AttributeError
     submitter_id = submitter_id.ljust(SUBMITTER_ID_CMS_STRING_PADDED_LENGTH)
     # CMS portion must also be exactly 15 characters, add padding to ensure it is
