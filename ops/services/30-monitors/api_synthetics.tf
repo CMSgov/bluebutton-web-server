@@ -37,7 +37,7 @@ resource "datadog_synthetics_test" "fhir_endpoints" {
   locations = module.synthetics.non_private_location_ids
 
   options_list {
-    tick_every           = 60
+    tick_every           = 900
     monitor_name         = "[${upper(local.env)}] [${local.app}] Synthetics — ${each.key}"
     min_failure_duration = local.monitor_config.synthetics.min_failure_duration
   }
@@ -164,7 +164,7 @@ resource "datadog_synthetics_test" "userinfo_endpoints" {
   locations = module.synthetics.non_private_location_ids
 
   options_list {
-    tick_every           = 60
+    tick_every           = 900
     monitor_name         = "[${upper(local.env)}] [${local.app}] Synthetics — ${each.key}"
     min_failure_duration = local.monitor_config.synthetics.min_failure_duration
   }
@@ -260,7 +260,7 @@ resource "datadog_synthetics_test" "insurance_card_endpoints" {
   locations = module.synthetics.non_private_location_ids
 
   options_list {
-    tick_every           = 60
+    tick_every           = 900
     monitor_name         = "[${upper(local.env)}] [${local.app}] Synthetics — ${each.key}"
     min_failure_duration = local.monitor_config.synthetics.min_failure_duration
   }

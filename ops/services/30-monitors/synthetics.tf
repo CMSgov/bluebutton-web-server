@@ -26,7 +26,7 @@ resource "datadog_synthetics_test" "homepage_uptime" {
   locations = module.synthetics.non_private_location_ids
 
   options_list {
-    tick_every           = 60
+    tick_every           = 300
     monitor_name         = "[${upper(local.env)}] [${local.app}] Synthetics — api-homepage-uptime"
     min_failure_duration = local.monitor_config.synthetics.min_failure_duration
   }
@@ -90,7 +90,7 @@ resource "datadog_synthetics_test" "health" {
   locations = module.synthetics.non_private_location_ids
 
   options_list {
-    tick_every           = 60
+    tick_every           = 300
     monitor_name         = "[${upper(local.env)}] [${local.app}] Synthetics — ${each.key}"
     min_failure_duration = local.monitor_config.synthetics.min_failure_duration
   }
@@ -155,7 +155,7 @@ resource "datadog_synthetics_test" "static_site_uptime" {
   locations = module.synthetics.non_private_location_ids
 
   options_list {
-    tick_every           = 60
+    tick_every           = 300
     monitor_name         = "[${upper(each.key)}] [${local.app}] Synthetics — static-site-uptime"
     min_failure_duration = local.monitor_config.synthetics.min_failure_duration
   }
