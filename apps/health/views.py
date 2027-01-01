@@ -1,11 +1,13 @@
 import logging
 
 from django.core.exceptions import ImproperlyConfigured
+from django.db import transaction
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.constants import HHS_SERVER_LOGNAME_FMT
+from apps.dot_ext.models import Application
 from apps.health.checks import (
     bfd_services,
     db_services,
@@ -67,3 +69,9 @@ class CheckBFD(Check):
 
 class CheckDB(Check):
     services = db_services
+
+
+class AlwaysFails(APIView):
+    def get(self, request):
+        with transaction.atomic():
+            Application(agree=None).save()

@@ -233,6 +233,7 @@ REST_FRAMEWORK = {
         'token': env('TOKEN_THROTTLE_RATE', '100000/s'),
         # "token": os.environ.get("TOKEN_THROTTLE_RATE", "100000/s"),
     },
+    'EXCEPTION_HANDLER': 'apps.logging.exception_handler.custom_exception_handler',
 }
 
 # Failed Login Attempt Module: AXES
@@ -275,6 +276,7 @@ MIDDLEWARE = [
     'hhs_oauth_server.middleware.V1EndpointsMiddleware',
     'hhs_oauth_server.middleware.V2EndpointsMiddleware',
     'apps.dot_ext.middleware.AuthorizationViewMiddleware',
+    'apps.logging.exception_handler.ProcessExceptionMiddleware',
     # AxesMiddleware should be the last middleware in the MIDDLEWARE list.
     # It only formats user lockout messages and renders Axes lockout responses
     # on failed user authentication attempts from login views.
