@@ -13,7 +13,7 @@ from jwt import PyJWK
 from jwt.algorithms import ECAlgorithm, RSAAlgorithm
 from jwt.exceptions import PyJWKError
 
-from apps.constants import AUTH_SIGNING_ALG_ES384, CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS
+from apps.constants import ACCEPTED_JWT_ALGORITHMS, AUTH_SIGNING_ALG_ES384
 
 JWKS_PRIVATE_KEY_PEM_RSA = 'JWKS_PRIVATE_KEY_PEM_RSA'
 JWKS_PRIVATE_KEY_PEM_EC = 'JWKS_PRIVATE_KEY_PEM_EC'
@@ -66,7 +66,7 @@ def _local_jwks() -> dict:
     rsa_key, ec_key = _test_private_keys()
 
     keys = []
-    for alg in CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS:
+    for alg in ACCEPTED_JWT_ALGORITHMS:
         algorithm = ECAlgorithm if alg == AUTH_SIGNING_ALG_ES384 else RSAAlgorithm
         public_key = (ec_key if alg == AUTH_SIGNING_ALG_ES384 else rsa_key).public_key()
         jwk = algorithm.to_jwk(public_key, as_dict=True)

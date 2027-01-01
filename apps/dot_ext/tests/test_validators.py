@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import uuid
 from datetime import timezone
 from http import HTTPStatus
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
 from django.core.cache import cache
@@ -17,6 +19,7 @@ from django.test import TestCase
 from django.urls import reverse
 from freezegun import freeze_time
 from jwt.algorithms import RSAAlgorithm
+from jwt.exceptions import InvalidKeyError
 from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 from waffle.testutils import override_switch
 
@@ -26,6 +29,7 @@ from apps.constants import (
     TOKEN_EXCHANGE,
 )
 from apps.dot_ext.constants import (
+    ALIGNED_NETWORKS_AUD,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_AND_CLIENT_CREDENTIALS_TYPE,
     AUTH_CODE_AND_TOKEN_EXCHANGE_TYPE,
@@ -38,10 +42,15 @@ from apps.dot_ext.constants import (
     CLIENT_CREDENTIALS_TYPE,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
+    JWK_TEST_CASE,
     JWT_REQUIRED_PARAMS,
+    RESOURCE_SERVER_AUD_TYPE,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
+    SUBJECT_TOKEN_TICKET_TYPE,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
     TOKEN_EXCHANGE_TYPE,
+    TRUST_FRAMEWORK_AUD_TYPE,
 )
 from apps.dot_ext.validators import (
     AsymmetricAuthJWTValidator,
@@ -62,6 +71,7 @@ CLIENT_ASSERTION_PAYLOAD = {
     'jti': 'payload',
     'exp': datetime.datetime.now(timezone.utc).timestamp(),
 }
+
 EXTENSIONS_PAYLOAD = {
     'extensions': {
         'cms_smart': {
@@ -132,27 +142,124 @@ VALID_POST_DATA = {
     },
 }
 
+GRANT_TYPE_MAP = {
+    AsymmetricAuthJWTValidator: 'authorization_code',
+    AsymmetricAuthTokenRequestValidator: 'authorization_code',
+    CMSAlignedNetworksJWTValidator: 'client_credentials',
+    CMSAlignedNetworksTokenRequestValidator: 'client_credentials',
+    SmartPermissionTicketJWTValidator: TOKEN_EXCHANGE,
+    SmartPermissionTicketTokenRequestValidator: TOKEN_EXCHANGE,
+}
+
+
+def build_subject_token_jwt(private_key, header_overrides=None, payload_overrides=None, remove_claims=None):
+    """Build a subject token JWT with optional header and payload overrides, and claims removal.
+
+    Args:
+        private_key (str): The private key to sign the JWT.
+        header_overrides (dict, optional): Header fields to override.
+        payload_overrides (dict, optional): Payload fields to override.
+        remove_claims (list, optional): List of claims to remove from the payload.
+
+    Returns:
+        str: The encoded JWT.
+    """
+    headers = {'typ': 'JWT', 'alg': 'RS384', 'kid': 'local-jwks-rs384'}
+    if header_overrides:
+        headers.update(header_overrides)
+
+    payload = {
+        'iss': TEST_APP_CLIENT_ID,
+        'sub': TEST_APP_CLIENT_ID,
+        'aud': ALIGNED_NETWORKS_AUD,
+        'aud_type': TRUST_FRAMEWORK_AUD_TYPE,
+        'exp': datetime.datetime.now(timezone.utc).timestamp() + 240,
+        'iat': datetime.datetime.now(timezone.utc).timestamp(),
+        'jti': str(uuid.uuid4()),
+        'ticket_type': SUBJECT_TOKEN_TICKET_TYPE,
+        'subject': {'patient': 'patient-123'},
+        'subject_identity_evidence': [
+            {'source': 'embedded', 'token_type': 'id_token', 'jwt': 'eyJhbGciOiJSUzI1NiIsImtpZCI6ImNzcC1rZXktMSJd...'}
+        ],
+        'presenter_binding': {'method': 'jkt', 'jkt': 'valid-thumbprint-123'},
+        'smart_scopes': ['patient/ExplanationOfBenefit.rs'],
+    }
+    if payload_overrides:
+        payload.update(payload_overrides)
+    if remove_claims:
+        for claim in remove_claims:
+            payload.pop(claim, None)
+
+    return jwt.encode(payload, private_key, algorithm='RS384', headers=headers)
+
+
+def build_client_assertion_jwt(
+    private_key, header_overrides=None, payload_overrides=None, remove_claims=None, validator_class=None
+):
+    """Build a client assertion JWT with optional header and payload overrides, claims removal, and validator-specific extensions.
+
+    Args:
+        private_key (str): The private key to sign the JWT.
+        header_overrides (dict, optional): Header fields to override.
+        payload_overrides (dict, optional): Payload fields to override.
+        remove_claims (list, optional): List of claims to remove from the payload.
+        validator_class (type, optional): The validator class to determine if extensions should be included.
+
+    Returns:
+        str: The encoded JWT.
+    """
+    headers = {'typ': 'JWT', 'alg': 'RS384', 'kid': 'local-jwks-rs384'}
+    if header_overrides:
+        headers.update(header_overrides)
+
+    payload = {
+        **(EXTENSIONS_PAYLOAD if validator_class == CMSAlignedNetworksJWTValidator else {}),
+        'iss': TEST_APP_CLIENT_ID,
+        'sub': TEST_APP_CLIENT_ID,
+        'aud': _start_url_with_http_or_https(settings.HOSTNAME_URL) + reverse('oauth2_provider_v3:token-v3'),
+        'exp': datetime.datetime.now(timezone.utc).timestamp() + 240,
+        'iat': datetime.datetime.now(timezone.utc).timestamp(),
+        'jti': str(uuid.uuid4()),
+    }
+    if payload_overrides:
+        payload.update(payload_overrides)
+    if remove_claims:
+        for claim in remove_claims:
+            payload.pop(claim, None)
+
+    return jwt.encode(payload, private_key, algorithm='RS384', headers=headers)
+
 
 def make_validator(validator_class):
-    """Helper function for tests to help make a validator instance with default data"""
-    # Asymmetric should have authorization_code grant type, otherwise CAN has client credentials
-    if (validator_class == AsymmetricAuthJWTValidator) or (validator_class == AsymmetricAuthTokenRequestValidator):
-        grant_type = 'authorization_code'
-    elif (validator_class == CMSAlignedNetworksJWTValidator) or (
-        validator_class == CMSAlignedNetworksTokenRequestValidator
-    ):
-        grant_type = 'client_credentials'
-    else:
-        grant_type = TOKEN_EXCHANGE
+    """
+    Helper function for tests to help make a validator instance with default data.
 
-    app = SimpleNamespace(
-        id=1,
-        name='new_app',
-        client_id='test_client_id',
-        allowed_auth_type=AUTH_CODE_TYPE,
-    )
-    request = SimpleNamespace(path='v3/o/token')
-    return validator_class(app=app, request=request, grant_type=grant_type)
+    Args:
+        validator_class (type): The validator class to instantiate.
+
+    Returns:
+        object: An instance of the specified validator class with default data.
+    """
+    defaults = {
+        'app': SimpleNamespace(
+            id=1,
+            name='new_app',
+            client_id=TEST_APP_CLIENT_ID,
+            allowed_auth_type=AUTH_CODE_TYPE,
+        ),
+        'request': SimpleNamespace(path='v3/o/token'),
+        'grant_type': GRANT_TYPE_MAP.get(validator_class, TOKEN_EXCHANGE),
+    }
+    # Add subject token and scope for SmartPermissionTicketJWTValidator
+    if validator_class is SmartPermissionTicketJWTValidator:
+        defaults.update(
+            {
+                'subject_token': 'token',
+                'scope': 'patient/ExplanationOfBenefit.rs patient/Patient.rs',
+            }
+        )
+
+    return validator_class(**defaults)
 
 
 def create_mock_pyjwk(kid: str, kty: str, fake_key: str) -> MagicMock:
@@ -162,6 +269,20 @@ def create_mock_pyjwk(kid: str, kty: str, fake_key: str) -> MagicMock:
     mock_jwk_obj.key_type = kty
     mock_jwk_obj.key = fake_key
     return mock_jwk_obj
+
+
+def rsa_keys():
+    """Generate a new RSA private key and its corresponding public key in PEM format.
+
+    Returns:
+        tuple: A tuple containing the private key object and the public key PEM bytes.
+    """
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return private_key, public_pem
 
 
 def load_fhir_json(filename):
@@ -215,7 +336,7 @@ class ValidateURLTests(TestCase):
     [
         (AsymmetricAuthJWTValidator, CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS),
         (CMSAlignedNetworksJWTValidator, CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS),
-        (SmartPermissionTicketJWTValidator, CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS),
+        (SmartPermissionTicketJWTValidator, TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS),
     ],
 )
 def test_get_required_fields(validator_class, expected_fields):
@@ -377,11 +498,126 @@ def test_validate_time_comparison(claim_key, subtract, time_delta, string, shoul
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    'validator_class, jti',
+    'validator_class',
+    [(CMSAlignedNetworksJWTValidator), (AsymmetricAuthJWTValidator), (SmartPermissionTicketJWTValidator)],
+)
+@pytest.mark.parametrize(
+    'header_overrides, payload_overrides, remove_claims, expected_error_msg',
     [
-        (CMSAlignedNetworksJWTValidator, 'can_cache_replay'),
-        (AsymmetricAuthJWTValidator, 'asym_auth_cache_replay'),
-        (SmartPermissionTicketJWTValidator, 'smart_permission_ticket_cache_replay'),
+        # Wrong issuer failure case
+        (
+            {},
+            {'iss': 'wrong-issuer'},
+            [],
+            'client_assertion JWT decode failed: Invalid issuer',
+        ),
+        # Wrong subject failure case
+        (
+            {},
+            {'sub': 'wrong-subject'},
+            [],
+            'client_assertion JWT decode failed: Invalid subject',
+        ),
+        # Wrong audience failure case
+        (
+            {},
+            {'aud': 'wrong-audience'},
+            [],
+            "client_assertion JWT decode failed: Audience doesn't match",
+        ),
+        # Missing jti claim in the payload
+        (
+            {},
+            {},
+            ['jti'],
+            'client_assertion JWT decode failed: Token is missing the "jti" claim',
+        ),
+        # Missing iss claim in the payload
+        (
+            {},
+            {},
+            ['iss'],
+            'client_assertion JWT decode failed: Token is missing the "iss" claim',
+        ),
+        # Missing sub claim in the payload
+        (
+            {},
+            {},
+            ['sub'],
+            'client_assertion JWT decode failed: Token is missing the "sub" claim',
+        ),
+        # Missing aud claim in the payload
+        (
+            {},
+            {},
+            ['aud'],
+            'client_assertion JWT decode failed: Token is missing the "aud" claim',
+        ),
+        # Missing exp claim in the payload
+        (
+            {},
+            {},
+            ['exp'],
+            'client_assertion JWT decode failed: Token is missing the "exp" claim',
+        ),
+        # Incorrect typ claim in the header
+        (
+            {'typ': 'at+jwt'},
+            {},
+            [],
+            'Malformed JWT',
+        ),
+        # Exp claim is longer than 5 minutes away
+        (
+            {},
+            {'exp': datetime.datetime.now(timezone.utc).timestamp() + 600},
+            [],
+            'JWT exp is longer than 5 minutes away',
+        ),
+    ],
+)
+@override_switch('client_credentials_validation', active=True)
+@override_switch('asymmetric_auth_validation', active=True)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+@patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
+@patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
+def test_decode_and_validate_client_assertion_failures(
+    mock_asymmetric_auth_get_signing_key,
+    mock_cms_aligned_networks_get_signing_key,
+    mock_smart_permission_ticket_get_signing_key,
+    validator_class,
+    header_overrides,
+    payload_overrides,
+    remove_claims,
+    expected_error_msg,
+):
+    """Test various failure scenarios for decoding and validating the client assertion."""
+    private_key, public_key_pem = rsa_keys()
+    validator = make_validator(validator_class)
+    token = build_client_assertion_jwt(private_key, header_overrides, payload_overrides, remove_claims, validator_class)
+
+    mock_smart_permission_ticket_get_signing_key.return_value = public_key_pem
+    mock_cms_aligned_networks_get_signing_key.return_value = public_key_pem
+    mock_asymmetric_auth_get_signing_key.return_value = public_key_pem
+
+    with patch.object(validator, '_log_failure', wraps=validator._log_failure) as spy_log:
+        with pytest.raises(InvalidRequestError):
+            validator._decode_and_validate_client_assertion(token, 'https://example.com')
+
+    spy_log.assert_called_once()
+    logged_arg = spy_log.call_args.kwargs['error_message']
+
+    assert expected_error_msg in logged_arg
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'validator_class',
+    [
+        (CMSAlignedNetworksJWTValidator),
+        (AsymmetricAuthJWTValidator),
+        (SmartPermissionTicketJWTValidator),
     ],
 )
 @override_switch('client_credentials_validation', active=True)
@@ -391,31 +627,32 @@ def test_validate_time_comparison(claim_key, subtract, time_delta, string, shoul
 @patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
-def test_validate_and_decode_token_cache_successful(
+def test_validate_and_decode_client_assertion_cache_successful(
     mock_decode_complete,
     mock_smart_permission_ticket_get_signing_key,
     mock_asym_auth_get_signing_key,
     mock_cms_get_signing_key,
     validator_class,
-    jti,
 ):
-    """Test correct cache behavior for _validate_and_decode_token"""
+    """Test correct cache behavior for decoding and validating client assertion"""
     validator = make_validator(validator_class)
+    private_key, public_key_pem = rsa_keys()
     # Need to assign a sample app so that it can use an app instance for comparison within the function
     mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
     mock_asym_auth_get_signing_key.return_value = MagicMock()
     mock_cms_get_signing_key.return_value = MagicMock()
     with freeze_time() as frozen_time:
-        # Don't modify the original CMS_ALIGNED_NETWORKS_PAYLOAD directly
-        test_payload = CMS_ALIGNED_NETWORKS_PAYLOAD.copy()
-        test_payload['jti'] = jti
+        token = build_client_assertion_jwt(private_key)
+        test_payload = jwt.decode(token, options={'verify_signature': False})
+
         mock_decode_complete.return_value = {
             'payload': test_payload,
             'header': {'typ': 'JWT'},
         }
 
-        result = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
-        assert result == test_payload
+        # Don't need the signing key here
+        result_payload, _ = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
+        assert result_payload == test_payload
 
         # Assert cache has the key we'd expect and that the result is what we'd expect
         cache_key = f'{test_payload.get("iss")}-{test_payload.get("jti")}'
@@ -427,91 +664,72 @@ def test_validate_and_decode_token_cache_successful(
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    'validator_class, jti',
-    [
-        (CMSAlignedNetworksJWTValidator, 'can_cache_replay'),
-        (AsymmetricAuthJWTValidator, 'asym_auth_cache_replay'),
-        (SmartPermissionTicketJWTValidator, 'smart_permission_ticket_cache_replay'),
-    ],
-)
-@override_switch('client_credentials_validation', active=True)
-@override_switch('asymmetric_auth_validation', active=True)
 @override_switch('smart_permission_ticket_validation', active=True)
-@patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
-@patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
-def test_decode_and_validate_client_assertion_cache_replay_unsuccessful(
+def test_validate_and_decode_subject_token_cache_successful(
     mock_decode_complete,
     mock_smart_permission_ticket_get_signing_key,
-    mock_asym_auth_get_signing_key,
-    mock_cms_get_signing_key,
-    validator_class,
-    jti,
 ):
-    """Test _decode_and_validate_client_assertion fails on second cache hit with same iss/jti combo"""
-    validator = make_validator(validator_class)
+    """Test correct cache behavior for decoding and validating client assertion"""
+    validator = make_validator(SmartPermissionTicketJWTValidator)
+    private_key, public_key_pem = rsa_keys()
+    validator.thumbprint = 'valid-thumbprint-123'
+    validator.scopes = {'patient/ExplanationOfBenefit.rs'}
     # Need to assign a sample app so that it can use an app instance for comparison within the function
-    mock_asym_auth_get_signing_key.return_value = MagicMock()
-    mock_cms_get_signing_key.return_value = MagicMock()
     mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
-    # Don't modify the original CMS_ALIGNED_NETWORKS_PAYLOAD directly
-    test_payload = CMS_ALIGNED_NETWORKS_PAYLOAD.copy()
-    test_payload['jti'] = jti
+    with freeze_time() as frozen_time:
+        token = build_subject_token_jwt(private_key)
+        test_payload = jwt.decode(token, options={'verify_signature': False})
+
+        mock_decode_complete.return_value = {
+            'payload': test_payload,
+            'header': {'typ': 'JWT'},
+        }
+
+        # Don't need the signing key here
+        result_payload = validator._decode_and_validate_subject_token('token', 'jwks_uri')
+        assert result_payload == test_payload
+
+        # Assert cache has the key we'd expect and that the result is what we'd expect
+        cache_key = f'{test_payload.get("iss")}-{test_payload.get("jti")}'
+        assert cache.get(cache_key) == 'sentinel'
+
+        # Advance time by 300 seconds and assert cache no longer has key
+        frozen_time.tick(delta=datetime.timedelta(seconds=300))
+        assert cache.get(cache_key) is None
+
+
+@pytest.mark.django_db
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+@patch('jwt.decode_complete')
+def test_validate_and_decode_subject_token_cache_unsuccessful(
+    mock_decode_complete,
+    mock_smart_permission_ticket_get_signing_key,
+):
+    """Test correct cache behavior for decoding and validating client assertion"""
+    validator = make_validator(SmartPermissionTicketJWTValidator)
+    private_key, public_key_pem = rsa_keys()
+    validator.thumbprint = 'valid-thumbprint-123'
+    validator.scopes = {'patient/ExplanationOfBenefit.rs'}
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
+    token = build_subject_token_jwt(private_key)
+    test_payload = jwt.decode(token, options={'verify_signature': False})
+
     mock_decode_complete.return_value = {
         'payload': test_payload,
         'header': {'typ': 'JWT'},
     }
 
-    result = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
-    assert result == test_payload
+    result_payload = validator._decode_and_validate_subject_token('token', 'jwks_uri')
+    assert result_payload == test_payload
 
     # Assert cache has the key we'd expect and that the result is what we'd expect
     cache_key = f'{test_payload.get("iss")}-{test_payload.get("jti")}'
     assert cache.get(cache_key) == 'sentinel'
 
     # Second call with same jti/iss fails
-    with pytest.raises(InvalidRequestError):
-        validator._decode_and_validate_client_assertion('token', 'jwks_uri')
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    'validator_class, header',
-    [
-        (CMSAlignedNetworksJWTValidator, 'invalid-typ'),
-        (AsymmetricAuthJWTValidator, 'invalid-typ'),
-        (SmartPermissionTicketJWTValidator, 'invalid-typ'),
-    ],
-)
-@override_switch('client_credentials_validation', active=True)
-@override_switch('asymmetric_auth_validation', active=True)
-@override_switch('smart_permission_ticket_validation', active=True)
-@patch('apps.dot_ext.validators.CMSAlignedNetworksJWTValidator._get_signing_key')
-@patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
-@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
-@patch('jwt.decode_complete')
-def test_decode_and_validate_client_assertion_invalid_header(
-    mock_decode_complete,
-    mock_smart_permission_ticket_get_signing_key,
-    mock_asym_auth_get_signing_key,
-    mock_cms_get_signing_key,
-    validator_class,
-    header,
-):
-    """Test _decode_and_validate_client_assertion fails with invalid typ in header"""
-    validator = make_validator(validator_class)
-    # Need to assign a sample app so that it can use an app instance for comparison within the function
-    mock_asym_auth_get_signing_key.return_value = MagicMock()
-    mock_cms_get_signing_key.return_value = MagicMock()
-    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
-    # Return invalid headers that aren't 'JWT'
-    mock_decode_complete.return_value = {
-        'payload': CMS_ALIGNED_NETWORKS_PAYLOAD,
-        'header': {'typ': header},
-    }
-
     with pytest.raises(InvalidRequestError):
         validator._decode_and_validate_client_assertion('token', 'jwks_uri')
 
@@ -532,32 +750,35 @@ def test_decode_and_validate_client_assertion_invalid_header(
 @patch('apps.dot_ext.validators.AsymmetricAuthJWTValidator._get_signing_key')
 @patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
 @patch('jwt.decode_complete')
-def test_decode_and_validate_client_assertion_expired(
+def test_decode_and_validate_client_assertion_cache_replay_unsuccessful(
     mock_decode_complete,
     mock_smart_permission_ticket_get_signing_key,
     mock_asym_auth_get_signing_key,
     mock_cms_get_signing_key,
     validator_class,
 ):
-    """Test _decode_and_validate_client_assertion fails with expired token"""
+    """Test _decode_and_validate_client_assertion fails on second cache hit with same iss/jti combo"""
     validator = make_validator(validator_class)
+    private_key, _ = rsa_keys()
     # Need to assign a sample app so that it can use an app instance for comparison within the function
     mock_asym_auth_get_signing_key.return_value = MagicMock()
     mock_cms_get_signing_key.return_value = MagicMock()
     mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
-    # Make expiration time 6 minutes in the past to simulate an expired token scenario
-    # Don't modify the original CMS_ALIGNED_NETWORKS_PAYLOAD directly
-    test_payload = (
-        CMS_ALIGNED_NETWORKS_PAYLOAD.copy()
-        if validator_class == CMSAlignedNetworksJWTValidator
-        else CLIENT_ASSERTION_PAYLOAD.copy()
-    )
-    test_payload['exp'] = datetime.datetime.now(timezone.utc).timestamp() + 360
+    token = build_client_assertion_jwt(private_key)
+    test_payload = jwt.decode(token, options={'verify_signature': False})
     mock_decode_complete.return_value = {
         'payload': test_payload,
         'header': {'typ': 'JWT'},
     }
+    # Don't need the signing key for this test, only the payload
+    result_payload, _ = validator._decode_and_validate_client_assertion('token', 'jwks_uri')
+    assert result_payload == test_payload
 
+    # Assert cache has the key we'd expect and that the result is what we'd expect
+    cache_key = f'{test_payload.get("iss")}-{test_payload.get("jti")}'
+    assert cache.get(cache_key) == 'sentinel'
+
+    # Second call with same jti/iss fails
     with pytest.raises(InvalidRequestError):
         validator._decode_and_validate_client_assertion('token', 'jwks_uri')
 
@@ -596,6 +817,7 @@ def test_decode_and_validate_client_assertion_signature_against_registered_key(
         'aud': _start_url_with_http_or_https(settings.HOSTNAME_URL) + reverse('oauth2_provider_v3:token-v3'),
         'jti': f'signature-test-{signing_with_registered_key}-{validator_class.__name__}',
         'exp': datetime.datetime.now(timezone.utc).timestamp() + 60,
+        'iat': datetime.datetime.now(timezone.utc).timestamp(),
     }
     token = jwt.encode(
         payload,
@@ -609,7 +831,226 @@ def test_decode_and_validate_client_assertion_signature_against_registered_key(
             with pytest.raises(InvalidRequestError):
                 validator._decode_and_validate_client_assertion(token, 'jwks_uri')
         else:
-            assert validator._decode_and_validate_client_assertion(token, 'jwks_uri')['iss'] == TEST_APP_CLIENT_ID
+            payload, _ = validator._decode_and_validate_client_assertion(token, 'jwks_uri')
+            assert payload['iss'] == TEST_APP_CLIENT_ID
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'header_overrides, payload_overrides, remove_claims, expected_error_msg',
+    [
+        # Wrong issuer failure case
+        (
+            {},
+            {'iss': 'wrong-issuer'},
+            [],
+            'subject_token JWT decode failed: Invalid issuer',
+        ),
+        # Wrong subject failure case
+        (
+            {},
+            {'sub': 'wrong-subject'},
+            [],
+            'subject_token JWT decode failed: Invalid subject',
+        ),
+        # Wrong audience failure case
+        (
+            {},
+            {'aud': 'wrong-audience'},
+            [],
+            "subject_token JWT decode failed: Audience doesn't match",
+        ),
+        # Missing jti claim in the payload
+        (
+            {},
+            {},
+            ['jti'],
+            'subject_token JWT decode failed: Token is missing the "jti" claim',
+        ),
+        # Missing iss claim in the payload
+        (
+            {},
+            {},
+            ['iss'],
+            'subject_token JWT decode failed: Token is missing the "iss" claim',
+        ),
+        # Missing sub claim in the payload
+        (
+            {},
+            {},
+            ['sub'],
+            'subject_token JWT decode failed: Token is missing the "sub" claim',
+        ),
+        # Missing iat claim in the payload
+        (
+            {},
+            {},
+            ['iat'],
+            'subject_token JWT decode failed: Token is missing the "iat" claim',
+        ),
+        # Missing aud claim in the payload
+        (
+            {},
+            {},
+            ['aud'],
+            'subject_token JWT decode failed: Token is missing the "aud" claim',
+        ),
+        # Missing exp claim in the payload
+        (
+            {},
+            {},
+            ['exp'],
+            'subject_token JWT decode failed: Token is missing the "exp" claim',
+        ),
+        # Missing aud_type claim in the payload
+        (
+            {},
+            {},
+            ['aud_type'],
+            'subject_token JWT decode failed: Token is missing the "aud_type" claim',
+        ),
+        # Missing ticket_type claim in the payload
+        (
+            {},
+            {},
+            ['ticket_type'],
+            'subject_token JWT decode failed: Token is missing the "ticket_type" claim',
+        ),
+        # Missing subject patient claim in the payload
+        (
+            {},
+            {},
+            ['subject'],
+            'subject_token JWT decode failed: Token is missing the "subject" claim',
+        ),
+        # Missing subject_identity_evidence claim in the payload
+        (
+            {},
+            {},
+            ['subject_identity_evidence'],
+            'subject_token JWT decode failed: Token is missing the "subject_identity_evidence" claim',
+        ),
+        # Missing presenter_binding claim in the payload
+        (
+            {},
+            {},
+            ['presenter_binding'],
+            'subject_token JWT decode failed: Token is missing the "presenter_binding" claim',
+        ),
+        # Missing smart_scopes claim in the payload
+        (
+            {},
+            {},
+            ['smart_scopes'],
+            'subject_token JWT decode failed: Token is missing the "smart_scopes" claim',
+        ),
+        # Incorrect typ claim in the header
+        (
+            {'typ': 'at+jwt'},
+            {},
+            [],
+            'Malformed JWT',
+        ),
+        # Exp claim is longer than 5 minutes away
+        (
+            {},
+            {'exp': datetime.datetime.now(timezone.utc).timestamp() + 600},
+            [],
+            'JWT exp is longer than 5 minutes away',
+        ),
+        # Aligned networks audience with incorrect aud_type
+        (
+            {},
+            {'aud': ALIGNED_NETWORKS_AUD, 'aud_type': RESOURCE_SERVER_AUD_TYPE},
+            [],
+            'JWT aud_type is not accepted by SMART Permission Tickets',
+        ),
+        # Token endpoint audience with incorrect aud_type
+        (
+            {},
+            {'aud': 'http://localhost:8000/v3/o/token', 'aud_type': TRUST_FRAMEWORK_AUD_TYPE},
+            [],
+            'JWT aud_type is not accepted by SMART Permission Tickets',
+        ),
+        # Incorrect ticket_type claim in the payload
+        (
+            {},
+            {'ticket_type': 'wrong_ticket_type'},
+            [],
+            'JWT ticket_type is not correct',
+        ),
+        # Malformed subject claim in the payload
+        (
+            {},
+            {'subject': {'practitioner': 'doc-1'}},
+            [],
+            'JWT subject is malformed',
+        ),
+        # Malformed presenter_binding claim in the payload (incorrect method)
+        (
+            {},
+            {'presenter_binding': {'method': 'x5t', 'jkt': 'valid-thumbprint-123'}},
+            [],
+            'JWT presenter_binding is malformed',
+        ),
+        # Malformed presenter_binding claim in the payload (empty jkt)
+        (
+            {},
+            {'presenter_binding': {'method': 'jkt', 'jkt': ''}},
+            [],
+            'JWT presenter_binding is malformed',
+        ),
+        # Presenter_binding jkt does not match client assertion thumbprint
+        (
+            {},
+            {'presenter_binding': {'method': 'jkt', 'jkt': 'mismatched-thumbprint'}},
+            [],
+            'JWT presenter_binding jkt does not match client assertion thumbprint',
+        ),
+        # Requested scopes exceed ticket smart_scopes.
+        # Requested scopes are found within make_validator and
+        # include a scope not listed in smart_scopes
+        (
+            {},
+            {'smart_scopes': ['patient/ExplanationOfBenefit.rs']},
+            [],
+            'Requested scopes exceed ticket smart_scopes',
+        ),
+        # Requested scopes exceed ticket smart_scopes.
+        # Requested scopes are included within make_validator in this case but
+        # include a scope not listed in smart_scopes even when the size of the
+        # smart_scopes set is the same as the requested scopes and therefore fails
+        (
+            {},
+            {'smart_scopes': ['patient/ExplanationOfBenefit.rs', 'patient/Coverage.rs']},
+            [],
+            'Requested scopes exceed ticket smart_scopes',
+        ),
+    ],
+)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_decode_and_validate_subject_token_failures(
+    mock_smart_permission_ticket_get_signing_key,
+    header_overrides,
+    payload_overrides,
+    remove_claims,
+    expected_error_msg,
+):
+    private_key, public_key_pem = rsa_keys()
+    validator = make_validator(SmartPermissionTicketJWTValidator)
+    validator.thumbprint = 'valid-thumbprint-123'
+    token = build_subject_token_jwt(private_key, header_overrides, payload_overrides, remove_claims)
+    mock_smart_permission_ticket_get_signing_key.return_value = public_key_pem
+
+    with patch.object(validator, '_log_failure', wraps=validator._log_failure) as spy_log:
+        with pytest.raises(InvalidRequestError):
+            validator._decode_and_validate_subject_token(token, 'https://example.com')
+
+    spy_log.assert_called_once()
+    logged_arg = spy_log.call_args.kwargs['error_message']
+
+    assert expected_error_msg in logged_arg
 
 
 @pytest.mark.django_db
@@ -1220,5 +1661,67 @@ def test_validate_request_params_raises_error(validator_class, overrides, expect
 
     with pytest.raises(InvalidRequestError) as exc_info:
         validator.validate_request_params()
+
+    assert expected_message in str(exc_info.value)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'test_thumbprint',
+    [
+        'hEYID_OqG4LjAa3WE4W864MDJi0xXThwUXnyTqVufgg',
+    ],
+)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_calculate_thumbprint_successful(mock_smart_permission_ticket_get_signing_key, test_thumbprint):
+    """Test correct behavior for thumbprint calculation"""
+    jwk_constant = {
+        'kty': 'RSA',
+        'key_ops': ['verify'],
+        'n': 'zPDAILp8zA3D88iauqQqCDPb8K2OznmZOrJSi8xmQNEOZb18_2sZnyPUZhwj_QwmFsOJQXvmiO3CAGX-kvNKOaVkb-CwLXgMS22eNLS2Plev1AM_LhJH-ac9c1lXoGmW1BMxPYL7X9lJVKFeOm_E1V1gmHQE3wXCF534pK_EowngOQ0-8W7z50D2F6JjFs-3LK5m7ei2nJYCvHJv7i6SYoLbS84f6oyNF5NCAI9rUzXHNCxFo5m7X9Sck8JC9kBnLR63E2-QcgCPEatnWLwcvXWNy-QIRWBcU1oG8VnR7xHdYWTqIZD4puKttY5Y6CJQdPzpF1fR5Z-8CXPFNV9gyQ',
+        'e': 'AQAB',
+        'kid': 'registered-kid',
+        'alg': 'RS256',
+        'use': 'sig',
+    }
+    validator = make_validator(SmartPermissionTicketJWTValidator)
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
+    with patch.object(validator, '_get_signing_key', return_value=jwt.PyJWK.from_dict(jwk_constant)):
+        result_thumbprint = validator._calculate_thumbprint(validator._get_signing_key())
+    assert result_thumbprint == test_thumbprint
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'kty, alg, expected_message',
+    [
+        # No Key type
+        (
+            '',
+            'RS256',
+            'kty is not found',
+        ),
+        # wrong Key type
+        (
+            'aaaaahhh',
+            'RS256',
+            'Not an RSA key',
+        ),
+    ],
+)
+@override_switch('smart_permission_ticket_validation', active=True)
+@patch('apps.dot_ext.validators.SmartPermissionTicketJWTValidator._get_signing_key')
+def test_calculate_thumbprint_unsuccessful(mock_smart_permission_ticket_get_signing_key, kty, alg, expected_message):
+    """Test correct behavior for thumbprint calculation"""
+    jwk_constant = JWK_TEST_CASE
+    jwk_constant['kty'] = kty
+    jwk_constant['alg'] = alg
+
+    validator = make_validator(SmartPermissionTicketJWTValidator)
+    mock_smart_permission_ticket_get_signing_key.return_value = MagicMock()
+    with pytest.raises(InvalidKeyError) as exc_info:
+        with patch.object(validator, '_get_signing_key', return_value=jwt.PyJWK.from_dict(jwk_constant)):
+            _ = validator._calculate_thumbprint(validator._get_signing_key())
 
     assert expected_message in str(exc_info.value)

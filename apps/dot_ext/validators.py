@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import json
 import os
 import re
 from abc import ABC, abstractmethod
@@ -29,8 +32,9 @@ from oauth2_provider.settings import oauth2_settings
 from oauth2_provider.validators import URIValidator, urlsplit
 from oauthlib.oauth2.rfc6749.errors import InvalidRequestError
 
-from apps.constants import CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS
+from apps.constants import ACCEPTED_JWT_ALGORITHMS
 from apps.dot_ext.constants import (
+    ALIGNED_NETWORKS_AUD,
     APPLICATION_DOES_NOT_HAVE_THIS_AUTH_TYPE_ENABLED,
     ASYMMETRIC_AUTH_REQUIRED_PARAMS,
     AUTH_CODE_SUPPORTED_TYPES,
@@ -43,14 +47,20 @@ from apps.dot_ext.constants import (
     CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS,
     CLIENT_CREDENTIALS_SUPPORTED_TYPES,
     CSP_IAL_ACCEPTED_JWT_ALGORITHMS,
+    ENCRYPTION_TYPES,
     IDME_HIGHER_ISS,
     IDME_LOWER_ISS,
     JWT_REQUIRED_PARAMS,
     PARAMETERS_ID_MATCH_META,
     PATIENT_ID_MATCH_META,
+    RESOURCE_SERVER_AUD_TYPE,
     SMART_PERMISSION_TICKET_REQUIRED_PARAMS,
+    SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
+    SUBJECT_TOKEN_TICKET_TYPE,
     SUBJECT_TOKEN_TYPE_VALUE,
+    TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS,
     TOKEN_EXCHANGE_SUPPORTED_TYPES,
+    TRUST_FRAMEWORK_AUD_TYPE,
     URL_REGEX,
     YYYY_MM_DD_REGEX,
 )
@@ -325,8 +335,7 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
 
     def _decode_and_validate_client_assertion(self, client_assertion: str, jwks_uri: str) -> dict:
         """
-        Validates and decodes a client assertion JWT token using the provided JWKS client. Used in client_credentials flow for CAN tokens
-        and asymmetric auth flow.
+        Validates and decodes a subject JWT token using the provided JWKS client.
 
         Args:
             client_assertion (str): The JWT token/client assertion to validate and decode.
@@ -358,10 +367,10 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
                     options={
                         'require': required_fields,
                     },
-                    algorithms=CLIENT_CREDENTIALS_ACCEPTED_JWT_ALGORITHMS,
+                    algorithms=ACCEPTED_JWT_ALGORITHMS,
                 )
             except jwt.PyJWTError as e:
-                self._log_failure(error_message=f'"Client assertion JWT decode failed: {e}')
+                self._log_failure(error_message=f'client_assertion JWT decode failed: {e}')
                 raise InvalidRequestError
 
             payload, header = data.get('payload'), data.get('header')
@@ -378,10 +387,14 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
                 self._log_failure(error_message='JWT exp is longer than 5 minutes away')
                 raise InvalidRequestError
 
+            if payload.get('iat') is not None:
+                self._validate_time_comparison(payload, 'iat', 300)
+
         else:
             payload = jwt.decode(client_assertion, options={'verify_signature': False})
+            signing_key = None
 
-        return payload
+        return payload, signing_key
 
     def _get_signing_key(self, token: str, jwks_uri: str):
         """
@@ -425,6 +438,47 @@ class BaseJWTValidator(ABC, JWTLoggingMixin):
         else:
             return keys_list[0]
 
+    def _validate_time_comparison(
+        self, payload_data: dict[str, Any], jwt_key: str, max_age_seconds: int
+    ) -> bool | InvalidRequestError:
+        """
+        Validates if iat or auth_time:
+         1. Are numbers
+         2. Does not occur in the future
+         3. Is within the required amount of time.
+
+        Args:
+            payload_data: The payload of the IAL JWT after being decoded
+            jwt_key: The key to get the jwt timestamp from (iat or auth_time for now)
+            max_age_seconds: The max time window/delta (in seconds) that the jwt_key is valid for
+
+        Raises:
+            InvalidRequestError: if any validation step fails, log and raise
+
+        Returns:
+            True if no InvalidRequestError's are raised
+        """
+        # Verify we get the correct type
+        try:
+            jwt_key_ts = float(payload_data.get(jwt_key))
+        except (TypeError, ValueError):
+            self._log_failure(error_message=f'{jwt_key} was not a numeric timestamp ({jwt_key})')
+            raise InvalidRequestError
+
+        current_ts = datetime.now(timezone.utc).timestamp()
+        # Verify iat or auth_time isn't in the future
+        if jwt_key_ts > current_ts:
+            self._log_failure(error_message=f'JWT {jwt_key} is in the future ({jwt_key})')
+            raise InvalidRequestError
+
+        # Verify iat or auth_time isn't too old
+        if current_ts - jwt_key_ts > max_age_seconds:
+            self._log_failure(
+                error_message=f'JWT {jwt_key} was older than {float(max_age_seconds / 60)} minutes ({jwt_key})'
+            )
+            raise InvalidRequestError
+        return True
+
 
 class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
     """Validation class for JSON Web Token validation specific to the CAN auth flow"""
@@ -450,7 +504,8 @@ class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
         Returns:
             tuple[dict, str]: A tuple containing the processed payload extracted from the IAL JWT and the CSP issuer.
         """
-        payload = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
+        # We don't need the signing key from the client assertion for further processing, so we ignore it here.
+        payload, _ = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
         id_token = self._validate_smart_extension(payload)
         csp_jwks_url, csp_issuer = self._get_csp_jwks_url(id_token)
         ial_valid = self._validate_ial_jwt(id_token, csp_jwks_url)
@@ -583,47 +638,6 @@ class CMSAlignedNetworksJWTValidator(BaseJWTValidator):
                 raise InvalidRequestError
 
         return payload
-
-    def _validate_time_comparison(
-        self, payload_data: dict[str, Any], jwt_key: str, max_age_seconds: int
-    ) -> bool | InvalidRequestError:
-        """
-        Validates if iat or auth_time:
-         1. Are numbers
-         2. Does not occur in the future
-         3. Is within the required amount of time.
-
-        Args:
-            payload_data: The payload of the IAL JWT after being decoded
-            jwt_key: The key to get the jwt timestamp from (iat or auth_time for now)
-            max_age_seconds: The max time window/delta (in seconds) that the jwt_key is valid for
-
-        Raises:
-            InvalidRequestError: if any validation step fails, log and raise
-
-        Returns:
-            True if no InvalidRequestError's are raised
-        """
-        # Verify we get the correct type
-        try:
-            jwt_key_ts = float(payload_data.get(jwt_key))
-        except (TypeError, ValueError):
-            self._log_failure(error_message=f'{jwt_key} was not a numeric timestamp ({jwt_key})')
-            raise InvalidRequestError
-
-        current_ts = datetime.now(timezone.utc).timestamp()
-        # Verify iat or auth_time isn't in the future
-        if jwt_key_ts > current_ts:
-            self._log_failure(error_message=f'JWT {jwt_key} is in the future ({jwt_key})')
-            raise InvalidRequestError
-
-        # Verify iat or auth_time isn't too old
-        if current_ts - jwt_key_ts > max_age_seconds:
-            self._log_failure(
-                error_message=f'JWT {jwt_key} was older than {float(max_age_seconds / 60)} minutes ({jwt_key})'
-            )
-            raise InvalidRequestError
-        return True
 
     def _parse_ial_into_parameter(self, payload: dict) -> dict:
         """Parses an IAL token into a Patient and Parameters resource
@@ -863,13 +877,25 @@ class AsymmetricAuthJWTValidator(BaseJWTValidator):
 class SmartPermissionTicketJWTValidator(BaseJWTValidator):
     """Validation class for JSON Web Token validation specific to the smart permission ticket flow"""
 
+    def __init__(
+        self,
+        request,
+        app,
+        grant_type: str,
+        subject_token: str,
+        scope: str,
+    ):
+        super().__init__(request=request, app=app, grant_type=grant_type)
+        self.subject_token = subject_token
+        self.scopes = set(scope.split()) if scope else {}
+
     def _get_waffle_switch(self) -> str:
         """Returns the waffle switch name for the Asymmetric Auth Validator."""
         return 'smart_permission_ticket_validation'
 
     def _get_required_fields(self) -> list[str]:
         """Returns the list of required claim fields for the Smart Permission Ticket Validator."""
-        return CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS
+        return TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS
 
     def authenticate_and_validate_token(self, client_assertion: str) -> None:
         """
@@ -884,6 +910,136 @@ class SmartPermissionTicketJWTValidator(BaseJWTValidator):
         Raises:
             InvalidRequestError: if the token is not valid
         """
-        payload = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
-        # NOTE: More validation will be added here in future stories including subject_token
+        payload, signing_key = self._decode_and_validate_client_assertion(client_assertion, self.app.jwks_uri)
+        if signing_key:
+            self.thumbprint = self._calculate_thumbprint(signing_key)
+        # NOTE: Need to return the subject token payload when doing subject identity evidence story
+        self._decode_and_validate_subject_token(self.subject_token, self.app.jwks_uri)
+        # NOTE: More validation will be added here in future stories
+        return None
+
+    def _calculate_thumbprint(self, signing_key) -> str:
+        """
+        Calculates the SHA-256 JWK Thumbprint (RFC 7638) of a JWK dictionary.
+
+        Args:
+            signing_key : The signing key already calculated
+
+        Returns:
+            str: The calculated JWK thumbprint as a base64url-encoded string.
+
+        Raises:
+            ValueError: If the key type is not supported.
+        """
+        jwk_dict = signing_key._jwk_data
+        kty = jwk_dict['kty']
+        if kty not in ENCRYPTION_TYPES:
+            raise ValueError(f'Unsupported key type: {kty}')
+
+        required = ENCRYPTION_TYPES[kty]
+        canonical = json.dumps(
+            {k: jwk_dict[k] for k in sorted(required)},
+            separators=(',', ':'),
+            ensure_ascii=False,
+        ).encode('utf-8')
+
+        digest = hashlib.sha256(canonical).digest()
+        thumbprint = base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
+        return thumbprint
+
+    def _decode_and_validate_subject_token(self, subject_token: str, jwks_uri: str) -> dict:
+        """
+        Validates and decodes a subject JWT token using the provided JWKS client.
+
+        Args:
+            subject_token (str): The JWT subject token to validate and decode.
+            jwks_uri (str): The URI of the JSON Web Key Set to use for signature verification.
+
+        Raises:
+            InvalidRequestError: If the token is invalid or any validation checks fail.
+
+        Returns:
+            dict: The decoded JWT payload.
+        """
+        waffle_switch = self._get_waffle_switch()
+        if waffle.switch_is_active(waffle_switch):
+            # Get the signing key from the JWKS URI
+            signing_key = self._get_signing_key(subject_token, jwks_uri)
+            host = _start_url_with_http_or_https(settings.HOSTNAME_URL)
+            token_endpoint = host + reverse('oauth2_provider_v3:token-v3')
+            try:
+                # pyjwt (decode_complete) handles:
+                # header - alg in allowed alg list, kid present
+                # payload - iss and sub being the client id,
+                # aud being token endpoint,
+                # exp and jti present
+                data = jwt.decode_complete(
+                    subject_token,
+                    signing_key,
+                    issuer=self.app.client_id,
+                    subject=self.app.client_id,
+                    audience=[ALIGNED_NETWORKS_AUD, token_endpoint],
+                    leeway=timedelta(minutes=1),
+                    options={
+                        'require': SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS,
+                    },
+                    algorithms=ACCEPTED_JWT_ALGORITHMS,
+                )
+            except jwt.PyJWTError as e:
+                self._log_failure(error_message=f'subject_token JWT decode failed: {e}')
+                raise InvalidRequestError
+
+            payload, header = data.get('payload'), data.get('header')
+
+            if not payload or not header or header.get('typ') != 'JWT':
+                self._log_failure(error_message='Malformed JWT')
+                raise InvalidRequestError
+
+            if payload.get('exp') - datetime.now(timezone.utc).timestamp() > 300:
+                self._log_failure(error_message='JWT exp is longer than 5 minutes away')
+                raise InvalidRequestError
+
+            if not cache.add(f'{payload.get("iss")}-{payload.get("jti")}', 'sentinel', 300):
+                self._log_failure(error_message='jti/iss combo replay')
+                raise InvalidRequestError
+
+            self._validate_time_comparison(payload_data=payload, jwt_key='iat', max_age_seconds=300)
+
+            aud = payload.get('aud')
+            aud_type = payload.get('aud_type')
+            if (aud == ALIGNED_NETWORKS_AUD and aud_type != TRUST_FRAMEWORK_AUD_TYPE) or (
+                aud == token_endpoint and aud_type != RESOURCE_SERVER_AUD_TYPE
+            ):
+                self._log_failure(error_message='JWT aud_type is not accepted by SMART Permission Tickets')
+                raise InvalidRequestError
+
+            if payload.get('ticket_type') != SUBJECT_TOKEN_TICKET_TYPE:
+                self._log_failure(error_message='JWT ticket_type is not correct')
+                raise InvalidRequestError
+
+            if not payload.get('subject').get('patient'):
+                self._log_failure(error_message='JWT subject is malformed')
+                raise InvalidRequestError
+
+            if payload.get('presenter_binding').get('method') != 'jkt' or not payload.get('presenter_binding').get(
+                'jkt'
+            ):
+                self._log_failure(error_message='JWT presenter_binding is malformed')
+                raise InvalidRequestError
+
+            if payload.get('presenter_binding').get('jkt') != self.thumbprint:
+                self._log_failure(error_message='JWT presenter_binding jkt does not match client assertion thumbprint')
+                raise InvalidRequestError
+
+            raw_smart_scopes = payload.get('smart_scopes', [])
+            ticket_scopes = (
+                set(raw_smart_scopes.split()) if isinstance(raw_smart_scopes, str) else set(raw_smart_scopes)
+            )
+            if not self.scopes.issubset(ticket_scopes):
+                self._log_failure(error_message='Requested scopes exceed ticket smart_scopes')
+                raise InvalidRequestError
+
+        else:
+            payload = jwt.decode(subject_token, options={'verify_signature': False})
+
         return payload

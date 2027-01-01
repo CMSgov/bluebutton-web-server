@@ -21,6 +21,8 @@ PRINTABLE_SPECIAL_ASCII = '!"#$%&\'()*+,-/:;=?@[\\]^_`{|}~'
 
 # Required claim fields for JWT-based flows (common to all)
 CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS = ['iss', 'sub', 'aud', 'jti', 'exp']
+# Required claim fields for token exchange
+TOKEN_EXCHANGE_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + ['iat']
 # Client Credentials Flow also requires the 'extensions' claim (smart extension)
 CLIENT_CREDENTIALS_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + ['extensions']
 # Required params for JWT-based flows (common to all)
@@ -29,6 +31,27 @@ JWT_REQUIRED_PARAMS = ['grant_type', 'client_assertion_type', 'client_assertion'
 ASYMMETRIC_AUTH_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['code_verifier', 'redirect_uri', 'code']
 # Required params for the Smart Permission Ticket flow
 SMART_PERMISSION_TICKET_REQUIRED_PARAMS = JWT_REQUIRED_PARAMS + ['subject_token', 'subject_token_type']
+# Required fields in a Smart Permission Ticket
+SUBJECT_TOKEN_REQUIRED_CLAIM_FIELDS = CLIENT_ASSERTION_REQUIRED_CLAIM_FIELDS + [
+    'iat',
+    'aud_type',
+    'ticket_type',
+    'subject',
+    'subject_identity_evidence',
+    'presenter_binding',
+    'smart_scopes',
+]
+# Required params for calculating jkw thumbprint
+ENCRYPTION_TYPES = {
+    'EC': ['crv', 'kty', 'x', 'y'],
+    'RSA': ['e', 'kty', 'n'],
+    'oct': ['k', 'kty'],
+    'OKP': ['crv', 'kty', 'x'],
+}
+SUBJECT_TOKEN_TICKET_TYPE = 'https://smarthealthit.org/permission-ticket-type/patient-self-access-v1'
+RESOURCE_SERVER_AUD_TYPE = 'resource_server'
+TRUST_FRAMEWORK_AUD_TYPE = 'trust_framework'
+ALIGNED_NETWORKS_AUD = 'https://hte.cms.gov/aligned-networks'
 
 # List of value keys that are being tracked via request.session
 SESSION_AUTH_FLOW_TRACE_KEYS = [
@@ -53,7 +76,15 @@ SUPPORTED_VERSION_TEST_CASES = [
     {'url_path': '/v3/fhir/Coverage/', 'expected': 3},
     {'url_path': '/v3/fhir/Coverage/v2/', 'expected': 3},
 ]
-
+JWK_TEST_CASE = {
+    'kty': 'RSA',
+    'key_ops': ['verify'],
+    'n': 'zPDAILp8zA3D88iauqQqCDPb8K2OznmZOrJSi8xmQNEOZb18_2sZnyPUZhwj_QwmFsOJQXvmiO3CAGX-kvNKOaVkb-CwLXgMS22eNLS2Plev1AM_LhJH-ac9c1lXoGmW1BMxPYL7X9lJVKFeOm_E1V1gmHQE3wXCF534pK_EowngOQ0-8W7z50D2F6JjFs-3LK5m7ei2nJYCvHJv7i6SYoLbS84f6oyNF5NCAI9rUzXHNCxFo5m7X9Sck8JC9kBnLR63E2-QcgCPEatnWLwcvXWNy-QIRWBcU1oG8VnR7xHdYWTqIZD4puKttY5Y6CJQdPzpF1fR5Z-8CXPFNV9gyQ',
+    'e': 'AQAB',
+    'kid': 'registered-kid',
+    'alg': 'RS256',
+    'use': 'sig',
+}
 TARGET_TABLE_COPY = 'dot_ext_authflowuuidcopy'
 TARGET_TABLE = 'dot_ext_authflowuuid'
 
